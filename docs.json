@@ -6,7 +6,10 @@
     "dark": "/logo/dark.svg",
     "light": "/logo/light.svg"
   },
-  "favicon": "/favicon.svg",
+  "favicon": {
+    "light": "/favicon.svg",
+    "dark": "/favicon-dark.svg"
+  },
   "colors": {
     "primary": "#15ABE6",
     "light": "#4DC4F5",
@@ -25,19 +28,8 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Lead integrations",
-        "groups": [
-          {
-            "group": "Connect your tools",
-            "pages": [
-              "integrations/connecting-your-api"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Guides",
-        "icon": "book-open",
+        "tab": "Presentation Agent",
+        "icon": "presentation-screen",
         "groups": [
           {
             "group": "Overview",
@@ -51,7 +43,6 @@
           },
           {
             "group": "Integration guides",
-            "icon": "plug",
             "pages": [
               "ai-presentations/guides/presentation-url-api",
               "ai-presentations/guides/notifications"
@@ -68,15 +59,9 @@
               "ai-presentations/guides/contracts",
               "ai-presentations/guides/knowledge-base"
             ]
-          }
-        ]
-      },
-      {
-        "tab": "API Reference",
-        "icon": "code",
-        "groups": [
+          },
           {
-            "group": "Endpoints",
+            "group": "API Reference",
             "openapi": "/openapi.json",
             "pages": [
               {
@@ -317,6 +302,19 @@
                   "POST /api/onboarding/tour"
                 ]
               }
+            ],
+            "expanded": false
+          }
+        ]
+      },
+      {
+        "tab": "Leads API",
+        "icon": "address-book",
+        "groups": [
+          {
+            "group": "Connect your tools",
+            "pages": [
+              "integrations/connecting-your-api"
             ]
           }
         ]
