@@ -42,6 +42,13 @@
             ]
           },
           {
+            "group": "Integration guides",
+            "pages": [
+              "ai-presentations/guides/presentation-url-api",
+              "ai-presentations/guides/notifications"
+            ]
+          },
+          {
             "group": "Configuration guides",
             "icon": "sliders",
             "pages": [
@@ -51,13 +58,6 @@
               "ai-presentations/guides/narration",
               "ai-presentations/guides/contracts",
               "ai-presentations/guides/knowledge-base"
-            ]
-          },
-          {
-            "group": "Integration guides",
-            "pages": [
-              "ai-presentations/guides/presentation-url-api",
-              "ai-presentations/guides/notifications"
             ]
           },
           {
