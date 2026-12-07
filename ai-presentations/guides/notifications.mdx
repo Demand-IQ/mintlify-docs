@@ -238,11 +238,11 @@ AI Presentations also records every delivery outcome SendGrid reports, including
 
 ### Compare email copy performance
 
-Call `GET /api/delivery/template-performance` to compare versions of a template's email copy. AI Presentations records a new template version when you save a template with changed subject, preview text, body, CTA label, or sender name. Each template has one active version, which is the copy it sends now. A version stores the copy before tokens are filled in. For each version, the response returns how many first emails were sent, delivered, and opened, and how many homeowners started the presentation.
+Call `GET /api/delivery/template-performance` to compare versions of a template's email copy. AI Presentations records a new template version when you save a template with changed subject, preview text, body, CTA label, or sender name. Changing the picture at the top of the email also records a new version. Each template has one active version, which is the copy it sends now. A version stores the copy before tokens are filled in. For each version, the response returns how many first emails were sent, delivered, and opened, and how many homeowners started the presentation.
 
 - AI Presentations counts each presentation once, under the version used for its first email to a recipient outside Demand IQ and your organization's own users. Manual sends, including sends to override recipients, count. Opens of a later reminder don't count toward any version.
 - Compare versions on `emailOpened`, which counts opens by a person over delivered emails. Automatic opens are excluded.
-- `started` counts homeowners who started the presentation after the first email, over first emails a person opened. A start is the first time the viewer shows slides to a homeowner. Visits by Demand IQ staff, by members of your organization, in rep mode, and by link scanners such as Microsoft Safe Links don't count. Opened emails sent before AI Presentations began recording starts count as `unknown`.
+- `started` counts homeowners who started the presentation after the first email, over first emails a person opened. A start is the first time the viewer shows slides to a homeowner. Visits by Demand IQ staff, by members of your organization, in rep mode, and by link scanners and bots such as Microsoft Safe Links or a messaging app building a link preview don't count. Opened emails sent before AI Presentations began recording starts count as `unknown`.
 - A version with fewer than `minimumDelivered` delivered emails has `reportable: false`. Treat its rates as directional.
 - First sends whose subject or preview text fell back to the default are reported in `fallbackSent` and left out of the rates, because the homeowner never saw that version's copy.
 - Sends where every recipient is a Demand IQ staff (`@demand-iq.com`) address are excluded, as are sends where every recipient is one of your organization's own users, and deleted presentations. A test send to a staff address before the homeowner's email doesn't count as the first email.
@@ -252,7 +252,7 @@ Call `GET /api/delivery/template-performance` to compare versions of a template'
 - `kind` tells you where the copy came from: `deck` for copy saved on a template, `default` for the current Demand IQ default, `previous_default` for an earlier Demand IQ default, and `unknown` for the row with no recorded copy.
 - When you pass `deckId`, `current: true` marks the template's active version. Without `deckId`, `current` is always `false`.
 
-Pass `deckId` to list every version one template has had, with all-time counts. The active version comes first and is listed from the moment it's saved, even before its first send. Each version also carries `firstSavedAt` and `firstSentAt`, the dates this template first saved and first sent it, and `name`, the name you gave it or `null`. `since` and `until` are ignored when you pass `deckId`.
+Pass `deckId` to list every version one template has had, with all-time counts. The active version comes first and is listed from the moment it's saved, even before its first send. Each version also carries `firstSavedAt` and `firstSentAt`, the dates this template first saved and first sent it, `lastSentAt`, the date this template last sent it, and `name`, the name you gave it or `null`. `since` and `until` are ignored when you pass `deckId`.
 
 Without `deckId`, the response covers your whole organization. Pass `since` and `until` to bound when the first email was sent, or omit both for the last 30 days.
 
@@ -266,12 +266,18 @@ Call `GET /api/delivery/template-performance/current?deckId=…` for a closer lo
 Manage a template's versions with these endpoints:
 
 - `PATCH /api/delivery/template-performance/{versionId}?deckId=…` renames a version. Send `{ "name": "Spring roof offer" }`. AI Presentations trims the name, which must be 1 to 40 characters, or the request returns `400`. Returns `204`.
-- `POST /api/delivery/template-performance/{versionId}/activate?deckId=…` makes an earlier version active. AI Presentations writes that version's copy to the template's saved email copy, and its counts continue. Returns `204`.
+- `POST /api/delivery/template-performance/{versionId}/activate?deckId=…` makes an earlier version active. AI Presentations writes that version's copy to the template's saved email copy, including its picture when the version recorded one, and its counts continue. Returns `204`.
 - `DELETE /api/delivery/template-performance/{versionId}?deckId=…` removes an earlier version from the template's list for good. Saving identical copy later creates a new version with zero counts. Pass `untracked` as `versionId` to remove the row of sends made before versions were recorded. Removing the Demand IQ default copy affects only that template. Removing the active version returns `409`.
 
 These endpoints return `404` when the version isn't on the template's list or the template belongs to another organization.
 
 If email template performance isn't enabled for your organization, these endpoints return `404`.
+
+When email template performance is enabled, the **Email** tab in the template editor splits into **Edit**, **Performance**, and **Versions**:
+
+- **Edit** holds the email settings and preview.
+- **Performance** shows the current version's numbers, a send-to-started funnel, a weekly Opened and Started chart, and the first email compared with the reminder. Choose **Last 30 days**, **Last 90 days**, the version's whole run, or **Custom** dates.
+- **Versions** lists every version with its status, first send, and Opened and Started rates. Click a version's name to rename it. From its row, you can preview it, make it the current email with **Use this version**, or remove it. Click **Compare** to see an older version's results and copy side by side with the current version, with differing fields highlighted.
 
 ## Event types
 
@@ -340,7 +346,16 @@ These fields ship as payload version 3. The webhook envelope's `event_version` i
 
 `presentation.opened` fires every time the viewer page loads a presentation, including reloads, new tabs, and visits by your team. Webhook and console subscriptions receive every open.
 
-The **Presentation Opened** email is sent once per presentation, on the first open by a homeowner. Visits by Demand IQ staff, by signed-in members of your organization, and in rep mode don't count. Visits to a presentation whose opened emails all went to Demand IQ staff or your organization's own users don't count either. Neither do link scanners, such as Microsoft Safe Links. The event for the open that sent the email carries `firstHomeownerOpen: true` in its payload. Other opens omit the field.
+The **Presentation Opened** email is sent once per presentation, on the first open by a homeowner. Visits by Demand IQ staff, by signed-in members of your organization, and in rep mode don't count. Visits to a presentation whose opened emails all went to Demand IQ staff or your organization's own users don't count either. Neither do link scanners and bots, such as Microsoft Safe Links or a messaging app building a link preview. The event for the open that sent the email carries `firstHomeownerOpen: true` in its payload. Other opens omit the field.
+
+Each `presentation.opened` payload also carries `visitorKind`, so you can leave bot and team visits out of your own reports:
+
+| `visitorKind` | Who opened the presentation |
+|---------------|-----------------------------|
+| `homeowner` | A homeowner |
+| `sales` | A signed-in member of your organization, a visit in rep mode, or a visit to a presentation whose opened emails all went to your organization's own users |
+| `internal` | Demand IQ staff, or a visit to a presentation whose opened emails all went to Demand IQ staff |
+| `scanner` | A link scanner or bot |
 
 ### Started presentations
 
