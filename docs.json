@@ -25,9 +25,9 @@
   "navigation": {
     "products": [
       {
-        "product": "Lead Capture",
-        "description": "Export and import leads with the Demand IQ API",
-        "icon": "magnet",
+        "product": "Leads API",
+        "description": "Send Demand IQ leads to your CRM, import leads, or keep both in sync",
+        "icon": "address-book",
         "tabs": [
           {
             "tab": "Guides",
