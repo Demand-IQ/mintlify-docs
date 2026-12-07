@@ -25,9 +25,9 @@
   "navigation": {
     "products": [
       {
-        "product": "Journeys",
+        "product": "Lead Capture",
         "description": "Export and import leads with the Demand IQ API",
-        "icon": "route",
+        "icon": "magnet",
         "tabs": [
           {
             "tab": "Guides",

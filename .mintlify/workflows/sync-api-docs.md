@@ -36,7 +36,7 @@ Only generate documentation for **AI Presentations** (the **Presentation Agent**
 - Do not create Journeys pages or add Journeys navigation from this sync.
 - Do not document Journeys-specific endpoints, including `POST /api/decks/{deckId}/ingest` (journey ingest). Never add them to `openapi.json`, and do not create pages for them.
 
-This exclusion applies only to this automated sync. The site has a hand-written **Journeys** product (for example, `integrations/connecting-your-api`) that documents the separate Journeys lead API. Do not edit, move, or remove the Journeys product, its tabs, or its pages as part of this workflow.
+This exclusion applies only to this automated sync. The site has a hand-written **Lead Capture** product (for example, `integrations/connecting-your-api`) that documents the separate Journeys lead API. Do not edit, move, or remove the Lead Capture product, its tabs, or its pages as part of this workflow.
 
 AI Presentations features that integrate with journeys (for example, journey-backed product slides) are still in scope and should be documented as part of AI Presentations, under the Presentation Agent product.
 
