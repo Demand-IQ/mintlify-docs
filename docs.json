@@ -45,6 +45,7 @@
             "group": "Integration guides",
             "pages": [
               "ai-presentations/guides/presentation-url-api",
+              "ai-presentations/guides/homeowner-emails",
               "ai-presentations/guides/notifications"
             ]
           },

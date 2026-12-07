@@ -256,7 +256,7 @@ curl https://presentations.demand-iq.com/api/presentations/{presentationId}/stat
 `generating` is a valid presentation status; `completed` belongs to template generation. Eager generation finishes at `ready`. For lazy generation (`not_started`), share the link so the homeowner can start it; polling alone does not start generation. A `missing_data` presentation is parked until required lead data arrives, and `failed` requires investigation.
 </Note>
 
-`status` moves through `pending` → `generating` → `ready` (a `not_started` status means generation kicks off when the prospect opens the link — the link is still ready to share). Once you have the URL, deliver it however you reach your prospects: text, email, a CRM field, or let AI Presentations send it (see [Notifications](/ai-presentations/guides/notifications) for delivery and open tracking).
+`status` moves through `pending` → `generating` → `ready` (a `not_started` status means generation kicks off when the prospect opens the link — the link is still ready to share). Once you have the URL, deliver it however you reach your prospects: text, email, a CRM field, or let AI Presentations send it (see [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails) for delivery and [Engagement notifications](/ai-presentations/guides/notifications) for open tracking).
 
 Deliver the URL exactly as returned. A short link redirects to the hosted viewer. Short links ignore letter case and any trailing `.`, `,`, `)`, `!`, or `?` picked up from surrounding text. An unknown short link returns a 404 page.
 
@@ -278,6 +278,7 @@ Once the prospect opens the link, the browser tab is also branded automatically.
 ## What's next
 
 - [Integration overview](/ai-presentations/integration-overview) — the complete create, deliver, and follow-up flow
-- [Notifications](/ai-presentations/guides/notifications) — have AI Presentations email the link for you, get webhooks when the prospect opens it, and track engagement
+- [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails) — have AI Presentations email the link to the homeowner
+- [Engagement notifications](/ai-presentations/guides/notifications) — get webhooks when the prospect opens it, and track engagement
 - [API Quickstart](/ai-presentations/api-quickstart) — build the template itself over the API: create a deck, generate narrated slides from images, set branding
 - **API Reference** — full request/response details for every endpoint, in the sidebar
