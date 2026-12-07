@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Sales CoPilot API",
-    "version": "1.21.1",
+    "version": "1.22.0",
     "description": "REST API for Sales CoPilot — an AI-powered presentation platform with narrated slides, live Q&A, and deck management.\n\n**Authentication**: Most endpoints require a session cookie obtained from `POST /api/auth/login`. Presentation playback endpoints (`/api/qa`, `/api/narration/*`) also accept a `presentationId` for unauthenticated viewer access.",
     "contact": {
       "name": "Demand IQ",
@@ -1195,6 +1195,10 @@
             "$ref": "#/components/schemas/EngagementRate",
             "description": "Homeowner starts (slides first shown, after the send) over human email opens. Opens sent before first starts were recorded are `unknown`."
           },
+          "clicked": {
+            "$ref": "#/components/schemas/EngagementRate",
+            "description": "Homeowner starts (slides first shown, after the send) over delivered: the Email tab’s \"Clicked\". Deliveries sent before first starts were recorded are `unknown`."
+          },
           "reportable": {
             "type": "boolean",
             "description": "False below `minimumDelivered`: label it directional internally, hide it from customers."
@@ -1213,6 +1217,7 @@
           "delivered",
           "emailOpened",
           "started",
+          "clicked",
           "reportable",
           "fallbackSent"
         ]
@@ -1281,11 +1286,18 @@
                 "format": "date-time",
                 "nullable": true,
                 "description": "This deck’s earliest counted first send of this version. Null when it has none. `copy.createdAt` is when the version row was first written (a save, or any deck’s first use of the shared default), so it never dates a template on this list."
+              },
+              "lastSentAt": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true,
+                "description": "This deck’s latest counted first send of this version. Null when it has none."
               }
             },
             "required": [
               "firstSavedAt",
-              "firstSentAt"
+              "firstSentAt",
+              "lastSentAt"
             ]
           }
         ]
@@ -1313,6 +1325,215 @@
           "deckId",
           "minimumDelivered",
           "versions"
+        ]
+      },
+      "CurrentEmailEmailRow": {
+        "type": "object",
+        "description": "One email (the first email or the reminder) of the current version. Rates are over that email's own sends.",
+        "properties": {
+          "sent": {
+            "type": "integer"
+          },
+          "delivered": {
+            "$ref": "#/components/schemas/EngagementRate"
+          },
+          "opened": {
+            "$ref": "#/components/schemas/EngagementRate"
+          },
+          "clicked": {
+            "$ref": "#/components/schemas/EngagementRate"
+          },
+          "bounced": {
+            "$ref": "#/components/schemas/EngagementRate"
+          },
+          "unsubscribed": {
+            "$ref": "#/components/schemas/EngagementRate"
+          }
+        },
+        "required": [
+          "sent",
+          "delivered",
+          "opened",
+          "clicked",
+          "bounced",
+          "unsubscribed"
+        ]
+      },
+      "CurrentEmailPerformance": {
+        "type": "object",
+        "description": "The Email tab's Performance numbers for a deck's current email version. Each homeowner counts once, by their first send of the version; their first reminder after it is joined to them. Opened, Clicked and Unsubscribed are over delivered first emails and count either email; Bounced is over sent. Clicked is the homeowner starting the presentation, known from 2026-11-02.",
+        "properties": {
+          "deckId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_sent",
+              "early",
+              "full"
+            ],
+            "description": "From the whole version: early under 500 delivered."
+          },
+          "range": {
+            "type": "string",
+            "enum": [
+              "version",
+              "30d",
+              "90d",
+              "custom"
+            ]
+          },
+          "versionSince": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "First send of the version."
+          },
+          "versionTotals": {
+            "type": "object",
+            "description": "Whole-version Sent, Delivered, Opened and Clicked, whatever the range.",
+            "properties": {
+              "sent": {
+                "type": "integer"
+              },
+              "delivered": {
+                "$ref": "#/components/schemas/EngagementRate"
+              },
+              "opened": {
+                "$ref": "#/components/schemas/EngagementRate"
+              },
+              "clicked": {
+                "$ref": "#/components/schemas/EngagementRate"
+              }
+            },
+            "required": [
+              "sent",
+              "delivered",
+              "opened",
+              "clicked"
+            ]
+          },
+          "cards": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "integer"
+              },
+              "delivered": {
+                "$ref": "#/components/schemas/EngagementRate"
+              },
+              "opened": {
+                "$ref": "#/components/schemas/EngagementRate"
+              },
+              "clicked": {
+                "$ref": "#/components/schemas/EngagementRate"
+              },
+              "bounced": {
+                "$ref": "#/components/schemas/EngagementRate"
+              },
+              "unsubscribed": {
+                "$ref": "#/components/schemas/EngagementRate"
+              },
+              "reminderSent": {
+                "type": "integer"
+              },
+              "reminderOpened": {
+                "$ref": "#/components/schemas/EngagementRate"
+              }
+            },
+            "required": [
+              "sent",
+              "delivered",
+              "opened",
+              "clicked",
+              "bounced",
+              "unsubscribed",
+              "reminderSent",
+              "reminderOpened"
+            ]
+          },
+          "emails": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "$ref": "#/components/schemas/CurrentEmailEmailRow"
+              },
+              "reminder": {
+                "$ref": "#/components/schemas/CurrentEmailEmailRow"
+              },
+              "reminderAddedOpens": {
+                "type": "integer",
+                "description": "Homeowners who opened the reminder but not the first email."
+              }
+            },
+            "required": [
+              "first",
+              "reminder",
+              "reminderAddedOpens"
+            ]
+          },
+          "weeks": {
+            "type": "array",
+            "description": "Every week (Monday, UTC) from the start of the range, by the week each first email was sent.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weekStart": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "sent": {
+                  "type": "integer"
+                },
+                "opened": {
+                  "$ref": "#/components/schemas/EngagementRate"
+                },
+                "clicked": {
+                  "$ref": "#/components/schemas/EngagementRate"
+                }
+              },
+              "required": [
+                "weekStart",
+                "sent",
+                "opened",
+                "clicked"
+              ]
+            }
+          },
+          "early": {
+            "type": "object",
+            "properties": {
+              "delivered": {
+                "type": "integer"
+              },
+              "target": {
+                "type": "integer"
+              },
+              "weeksToTarget": {
+                "type": "integer",
+                "nullable": true,
+                "description": "At the last four weeks' pace; null without recent deliveries."
+              }
+            },
+            "required": [
+              "delivered",
+              "target",
+              "weeksToTarget"
+            ]
+          }
+        },
+        "required": [
+          "deckId",
+          "state",
+          "range",
+          "versionSince",
+          "versionTotals",
+          "cards",
+          "emails",
+          "weeks",
+          "early"
         ]
       },
       "QuestionOutcomeCounts": {
@@ -1495,6 +1716,64 @@
           "outcome",
           "text",
           "category"
+        ]
+      },
+      "AbTestCopy": {
+        "type": "object",
+        "description": "An email’s copy before tokens are filled in.",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "preheader": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "bodyTemplate": {
+            "type": "string"
+          },
+          "ctaLabel": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "fromName": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true,
+            "description": "Null means the organization’s name"
+          },
+          "picture": {
+            "type": "object",
+            "description": "The picture at the top: the home photo when on and found, else the slide preview when on, else none",
+            "properties": {
+              "homePhoto": {
+                "type": "boolean"
+              },
+              "preview": {
+                "type": "boolean"
+              },
+              "slideId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true,
+                "description": "Null is the deck’s first slide"
+              }
+            },
+            "required": [
+              "homePhoto",
+              "preview",
+              "slideId"
+            ]
+          }
+        },
+        "required": [
+          "subject",
+          "preheader",
+          "bodyTemplate",
+          "ctaLabel",
+          "fromName",
+          "picture"
         ]
       },
       "QuestionReport": {
@@ -3685,7 +3964,7 @@
                     "url": {
                       "type": "string",
                       "format": "uri",
-                      "description": "Shareable presentation URL: the homeowner short link (`https://mypresi.co/<slug>`) where the short-link host is configured, else the `/p/` URL"
+                      "description": "Shareable presentation URL: the homeowner short link (`https://mypresi.co/<slug>`) where the short-link host is configured, else the `/p/` URL. Before sending the link, add `utm_source=sms` for a text or `utm_source=email` for an email you send yourself, after `?` (or `&` if the link already has a query string): `https://mypresi.co/<slug>?utm_source=sms`. Each open records it. Values are lower-cased; anything other than letters, digits, `_` and `-` (up to 40 characters) is ignored."
                     },
                     "status": {
                       "type": "string",
@@ -3778,6 +4057,168 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/decks/{deckId}/ingest": {
+      "post": {
+        "tags": [
+          "Presentations"
+        ],
+        "summary": "Create a presentation from a Core prospect",
+        "description": "Creates a personalized presentation for a Core prospect and sends the homeowner the first email. Presentations fetches the prospect, roof and product data from Core with the caller's own credential, so send only the IDs.\n\nA repeated `(deckId, source_event_id)` returns the existing presentation with no side effects, so retry `503` with the same `source_event_id`. A lead missing data the deck needs is parked (`status: missing_data`, `send_status: blocked`) and sent once Core has it.\n\n**Link attribution:** Before sending the link, add `utm_source=sms` for a text or `utm_source=email` for an email you send yourself, after `?` (or `&` if the link already has a query string): `https://mypresi.co/<slug>?utm_source=sms`. Each open records it. Values are lower-cased; anything other than letters, digits, `_` and `-` (up to 40 characters) is ignored. The first email this endpoint sends is tagged `utm_source=email` already.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deckId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the deck to build the presentation from"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prospect_id",
+                  "source_event_id"
+                ],
+                "properties": {
+                  "prospect_id": {
+                    "type": "string",
+                    "description": "The Core prospect UUID"
+                  },
+                  "source_event_id": {
+                    "type": "string",
+                    "description": "Stable ID of the journey completion; the idempotency key"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created, or already existed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "presentation_id",
+                    "presentation_url",
+                    "send_status"
+                  ],
+                  "properties": {
+                    "presentation_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "presentation_url": {
+                      "type": "string",
+                      "format": "uri",
+                      "description": "The homeowner link"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "missing_data"
+                      ],
+                      "description": "Set only when the presentation is parked"
+                    },
+                    "send_status": {
+                      "type": "string",
+                      "description": "The first email: `sent`, `skipped`, `failed`, `blocked` (parked) or `not_requested` (repeated `source_event_id`)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -5535,6 +5976,119 @@
         }
       }
     },
+    "/api/delivery/template-performance/current": {
+      "get": {
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Current email version performance",
+        "description": "The Email tab's Performance numbers for the deck's current email version: eight cards, first email vs reminder, and weekly Opened / Clicked, for first sends inside `range`. A deckId belonging to another tenant reads as never sent. Returns 404 when the `email-template-performance` flag is off for the org.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "deckId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The deck whose current email to report."
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "version",
+                "30d",
+                "90d",
+                "custom"
+              ]
+            },
+            "description": "`version` (since the version was first sent, the default), `30d`, `90d` or `custom`."
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "First day of a `custom` range, YYYY-MM-DD in UTC. Required with `custom`."
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Last day of a `custom` range, inclusive, YYYY-MM-DD in UTC. Required with `custom`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current version's performance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentEmailPerformance"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/delivery/template-performance/{versionId}": {
       "delete": {
         "tags": [
@@ -5634,6 +6188,105 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Rename an email template on a deck’s list",
+        "description": "Sets the name the deck’s Versions tab shows for a template; without one it shows the date. The name is trimmed and must be 1 to 40 characters, else 400 naming the problem. Returns 404 when the `email-template-performance` flag is off for the org, or the deck or template isn’t on the list (including a removed one, or a deck belonging to another tenant).",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Template version id"
+          },
+          {
+            "in": "query",
+            "name": "deckId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the deck whose list it is on"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Template renamed"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/delivery/template-performance/{versionId}/activate": {
@@ -5696,6 +6349,456 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/delivery/ab-tests": {
+      "get": {
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "What the A/B tests screens need",
+        "description": "The deck’s latest email A/B test (running or finished) or null, with both copies and each side’s first emails, the current email’s copy (A, with defaults filled in), and first emails delivered per week over the last four weeks, for the split’s time estimate. Returns 404 when the `email-template-performance` flag is off for the org or the deck belongs to another tenant.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "deckId",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the deck"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A/B test setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "test",
+                    "control",
+                    "deliveredPerWeek",
+                    "emailChanged"
+                  ],
+                  "properties": {
+                    "test": {
+                      "type": "object",
+                      "nullable": true,
+                      "description": "The deck’s latest test. `status` is `running` or `ended`; an ended test adds endedAt, endReason, outcome (A, B, none, too_early) and decision (applied, kept or null)",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "running",
+                            "ended"
+                          ]
+                        },
+                        "testedField": {
+                          "type": "string",
+                          "enum": [
+                            "subject",
+                            "preheader",
+                            "body",
+                            "cta_label",
+                            "from_name",
+                            "top_image"
+                          ]
+                        },
+                        "variantPercent": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99
+                        },
+                        "successMetric": {
+                          "type": "string",
+                          "enum": [
+                            "opened",
+                            "started"
+                          ]
+                        },
+                        "endRule": {
+                          "type": "string",
+                          "enum": [
+                            "clearly_better",
+                            "after_days",
+                            "manual"
+                          ]
+                        },
+                        "endAfterDays": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "autoApply": {
+                          "type": "boolean"
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "controlCopy": {
+                          "$ref": "#/components/schemas/AbTestCopy"
+                        },
+                        "variant": {
+                          "$ref": "#/components/schemas/AbTestCopy"
+                        },
+                        "sides": {
+                          "type": "object",
+                          "description": "A and B: sent, delivered, emailOpened and clicked (Started) from first emails tagged with this test",
+                          "properties": {
+                            "A": {
+                              "type": "object"
+                            },
+                            "B": {
+                              "type": "object"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "control": {
+                      "$ref": "#/components/schemas/AbTestCopy"
+                    },
+                    "deliveredPerWeek": {
+                      "type": "number"
+                    },
+                    "emailChanged": {
+                      "type": "boolean",
+                      "description": "True when this load ended a test by its rule and made B the deck’s email"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "Start an A/B test of the deck’s email",
+        "description": "Starts a test of the deck’s current email (A) against `variant` (B). From then on, the first email of each new presentation goes out as A or B, `variantPercent` percent of homeowners getting B. A blank variant field means its default, as on the Edit tab. B is added to the deck’s Versions list, not active. Returns 400 naming the problem (including a B identical to the current email), 404 when the flag is off or the deck belongs to another tenant, and 409 when the deck already has a running test.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "deckId",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the deck"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "testedField",
+                  "variant",
+                  "variantPercent",
+                  "successMetric",
+                  "endRule",
+                  "endAfterDays",
+                  "autoApply"
+                ],
+                "properties": {
+                  "testedField": {
+                    "type": "string",
+                    "enum": [
+                      "subject",
+                      "preheader",
+                      "body",
+                      "cta_label",
+                      "from_name",
+                      "top_image"
+                    ]
+                  },
+                  "variant": {
+                    "$ref": "#/components/schemas/AbTestCopy"
+                  },
+                  "variantPercent": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 99,
+                    "description": "Percent of homeowners who get B"
+                  },
+                  "successMetric": {
+                    "type": "string",
+                    "enum": [
+                      "opened",
+                      "started"
+                    ]
+                  },
+                  "endRule": {
+                    "type": "string",
+                    "enum": [
+                      "clearly_better",
+                      "after_days",
+                      "manual"
+                    ]
+                  },
+                  "endAfterDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365,
+                    "nullable": true,
+                    "description": "Required for `after_days`"
+                  },
+                  "autoApply": {
+                    "type": "boolean",
+                    "description": "Make the winner the current email automatically"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The started test",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "test": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/delivery/ab-tests/decision": {
+      "post": {
+        "tags": [
+          "Engagement"
+        ],
+        "summary": "End a running A/B test or act on a finished one",
+        "description": "`end` ends the running test early, keeping A. On the latest finished test: `apply` makes B the current email (only when B won), `keep` keeps A, `keep_running` runs the test on past its end rule (only while A is still the current email), and `undo` reverses the decision, switching back to A after `apply`. Returns 409 naming why the action doesn’t fit the test, and 404 when the flag is off or the deck belongs to another tenant.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "deckId",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the deck"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "end",
+                      "apply",
+                      "keep",
+                      "keep_running",
+                      "undo"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The test after the decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "test": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {
