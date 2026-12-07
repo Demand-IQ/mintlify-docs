@@ -31,13 +31,13 @@ When a release merge is present, document the product as of the `release/X.Y.Z` 
 
 ## Scope
 
-Only generate documentation for **AI Presentations** (the **Presentation Agent** product in the docs navigation). This workflow must not create Journeys documentation from changes in `Demand-IQ/ai-presentations-demo`, even when Journeys-related code is added or changed there. Specifically:
+Only generate documentation for **AI Presentations** (the **Presentation Agent** tab in the docs navigation). This workflow must not create Journeys documentation from changes in `Demand-IQ/ai-presentations-demo`, even when Journeys-related code is added or changed there. Specifically:
 
 - Do not create Journeys pages or add Journeys navigation from this sync.
 - Do not document Journeys-specific endpoints, including `POST /api/decks/{deckId}/ingest` (journey ingest). Never add them to `openapi.json`, and do not create pages for them.
 
-This exclusion applies only to this automated sync. The site has a hand-written **Leads API** product (for example, `integrations/connecting-your-api`) that documents the separate Journeys lead API. Do not edit, move, or remove the Leads API product, its tabs, or its pages as part of this workflow.
+This exclusion applies only to this automated sync. The site has a hand-written **Leads API** tab (for example, `integrations/connecting-your-api`) that documents the separate Journeys lead API. Do not edit, move, or remove the Leads API tab or its pages as part of this workflow.
 
-AI Presentations features that integrate with journeys (for example, journey-backed product slides) are still in scope and should be documented as part of AI Presentations, under the Presentation Agent product.
+AI Presentations features that integrate with journeys (for example, journey-backed product slides) are still in scope and should be documented as part of AI Presentations, under the Presentation Agent tab.
 
 Document only externally supported integrations in public pages and OpenAPI schemas. Do not copy internal administrative behavior from application code into public documentation. Preserve existing public integration guidance and maintain internal details separately.
