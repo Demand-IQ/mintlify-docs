@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Sales CoPilot API",
-    "version": "1.22.2",
+    "version": "1.23.0",
     "description": "REST API for Sales CoPilot — an AI-powered presentation platform with narrated slides, live Q&A, and deck management.\n\n**Authentication**: Most endpoints require a session cookie obtained from `POST /api/auth/login`. Presentation playback endpoints (`/api/qa`, `/api/narration/*`) also accept a `presentationId` for unauthenticated viewer access.",
     "contact": {
       "name": "Demand IQ",
@@ -1197,7 +1197,7 @@
           },
           "clicked": {
             "$ref": "#/components/schemas/EngagementRate",
-            "description": "Homeowner starts (slides first shown, after the send) over delivered: the Email tab’s \"Clicked\". Deliveries sent before first starts were recorded are `unknown`."
+            "description": "Homeowners who arrived through the email’s link (a homeowner `presentation.link_clicked` with `openSource = email`, at or after the send, whatever screen they landed on) over delivered: the Email tab’s \"Clicked\". Deliveries sent before email clicks were recorded are `unknown`."
           },
           "reportable": {
             "type": "boolean",
@@ -1371,10 +1371,9 @@
             "type": "string",
             "enum": [
               "not_sent",
-              "early",
               "full"
             ],
-            "description": "From the whole version: early under 500 delivered."
+            "description": "From the whole version: full once it has any counted send."
           },
           "range": {
             "type": "string",
@@ -1501,27 +1500,6 @@
                 "clicked"
               ]
             }
-          },
-          "early": {
-            "type": "object",
-            "properties": {
-              "delivered": {
-                "type": "integer"
-              },
-              "target": {
-                "type": "integer"
-              },
-              "weeksToTarget": {
-                "type": "integer",
-                "nullable": true,
-                "description": "At the last four weeks' pace; null without recent deliveries."
-              }
-            },
-            "required": [
-              "delivered",
-              "target",
-              "weeksToTarget"
-            ]
           }
         },
         "required": [
@@ -1532,8 +1510,7 @@
           "versionTotals",
           "cards",
           "emails",
-          "weeks",
-          "early"
+          "weeks"
         ]
       },
       "QuestionOutcomeCounts": {
@@ -6402,16 +6379,15 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "test",
+                    "latestTest",
                     "control",
-                    "deliveredPerWeek",
-                    "emailChanged"
+                    "deliveredPerWeek"
                   ],
                   "properties": {
-                    "test": {
+                    "latestTest": {
                       "type": "object",
                       "nullable": true,
-                      "description": "The deck’s latest test. `status` is `running` or `ended`; an ended test adds endedAt, endReason, outcome (A, B, none, too_early) and decision (applied, kept or null)",
+                      "description": "The deck’s latest test. `status` is `running` or `ended`; an ended test adds endedAt, endReason, outcome and decision (applied, kept or null). The outcome never changes the deck’s email: `A` or `B` when that email is very likely the better one (a 90% chance or more), `none` when neither is, and `too_early` when there are too few emails to say",
                       "properties": {
                         "id": {
                           "type": "string",
@@ -6450,7 +6426,6 @@
                         "endRule": {
                           "type": "string",
                           "enum": [
-                            "clearly_better",
                             "after_days",
                             "manual"
                           ]
@@ -6458,9 +6433,6 @@
                         "endAfterDays": {
                           "type": "integer",
                           "nullable": true
-                        },
-                        "autoApply": {
-                          "type": "boolean"
                         },
                         "startedAt": {
                           "type": "string",
@@ -6474,7 +6446,7 @@
                         },
                         "sides": {
                           "type": "object",
-                          "description": "A and B: sent, delivered, emailOpened and clicked (Started) from first emails tagged with this test",
+                          "description": "A and B: sent, delivered, emailOpened and clicked from first emails tagged with this test",
                           "properties": {
                             "A": {
                               "type": "object"
@@ -6491,10 +6463,6 @@
                     },
                     "deliveredPerWeek": {
                       "type": "number"
-                    },
-                    "emailChanged": {
-                      "type": "boolean",
-                      "description": "True when this load ended a test by its rule and made B the deck’s email"
                     }
                   }
                 }
@@ -6578,8 +6546,7 @@
                   "variantPercent",
                   "successMetric",
                   "endRule",
-                  "endAfterDays",
-                  "autoApply"
+                  "endAfterDays"
                 ],
                 "properties": {
                   "testedField": {
@@ -6607,15 +6574,16 @@
                     "enum": [
                       "opened",
                       "started"
-                    ]
+                    ],
+                    "description": "`opened` is accepted only when `testedField` is `subject`, `preheader` or `from_name`"
                   },
                   "endRule": {
                     "type": "string",
                     "enum": [
-                      "clearly_better",
                       "after_days",
                       "manual"
-                    ]
+                    ],
+                    "description": "After `endAfterDays` days, or when the contractor ends it"
                   },
                   "endAfterDays": {
                     "type": "integer",
@@ -6623,10 +6591,6 @@
                     "maximum": 365,
                     "nullable": true,
                     "description": "Required for `after_days`"
-                  },
-                  "autoApply": {
-                    "type": "boolean",
-                    "description": "Make the winner the current email automatically"
                   }
                 }
               }
@@ -6708,7 +6672,7 @@
           "Engagement"
         ],
         "summary": "End a running A/B test or act on a finished one",
-        "description": "`end` ends the running test early, keeping A. On the latest finished test: `apply` makes B the current email (only when B won), `keep` keeps A, `keep_running` runs the test on past its end rule (only while A is still the current email), and `undo` reverses the decision, switching back to A after `apply`. Returns 409 naming why the action doesn’t fit the test, and 404 when the flag is off or the deck belongs to another tenant.",
+        "description": "`end` ends the running test early, leaving the decision open. On the latest finished test: `apply` makes B the current email whatever the result, `keep` keeps A, and `undo` reverses the decision, switching back to A after `apply`. Returns 409 naming why the action doesn’t fit the test, and 404 when the flag is off or the deck belongs to another tenant.",
         "security": [
           {
             "sessionCookie": []
@@ -6742,7 +6706,6 @@
                       "end",
                       "apply",
                       "keep",
-                      "keep_running",
                       "undo"
                     ]
                   }
