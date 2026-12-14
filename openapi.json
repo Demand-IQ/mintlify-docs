@@ -2084,7 +2084,7 @@
                 "$ref": "#/components/schemas/EngagementRate"
               }
             ],
-            "description": "Homeowners who started the presentation after the first send over delivered first sends. This is the **Clicked** rate on the template's **Email Template** tab. Starts count the same way as in `started`. Delivered sends from before AI Presentations began recording starts count as `unknown`."
+            "description": "Homeowners who arrived through the email's link after the first send, over delivered first sends. An arrival counts whatever screen the homeowner landed on, including the intro or loading screen. Visits by your own team, rep-mode visits, and link scanners don't count. This is the **Clicked** rate on the template's **Email Template** tab. Delivered sends from before AI Presentations began recording email clicks count as `unknown`."
           },
           "reportable": {
             "type": "boolean",
@@ -2271,7 +2271,7 @@
       },
       "CurrentEmailPerformance": {
         "type": "object",
-        "description": "Performance of a template's current email version. Each homeowner counts once, by their first send of the version. Their first reminder after it is joined to them. `opened`, `clicked` and `unsubscribed` are over delivered first emails and count an open, start or unsubscribe from either email. `bounced` is over sent. `clicked` counts homeowners who started the presentation. Starts are known from 2026-11-02; earlier sends count as `unknown`.",
+        "description": "Performance of a template's current email version. Each homeowner counts once, by their first send of the version. Their first reminder after it is joined to them. `opened`, `clicked` and `unsubscribed` are over delivered first emails and count an open, click or unsubscribe from either email. `bounced` is over sent. `clicked` counts homeowners who arrived through the email's link, whatever screen they landed on. Clicks are known from 2026-11-02; earlier sends count as `unknown`.",
         "properties": {
           "deckId": {
             "type": "string",
@@ -2282,11 +2282,10 @@
             "type": "string",
             "enum": [
               "not_sent",
-              "early",
               "full"
             ],
             "example": "full",
-            "description": "Computed from the whole version, whatever the range. `not_sent` before the first send, `early` under 500 delivered emails, `full` from 500."
+            "description": "Computed from the whole version, whatever the range. `not_sent` before the first send, `full` once the version has any counted send."
           },
           "range": {
             "type": "string",
@@ -2424,31 +2423,6 @@
                 "clicked"
               ]
             }
-          },
-          "early": {
-            "type": "object",
-            "description": "Progress toward enough delivered emails for full numbers.",
-            "properties": {
-              "delivered": {
-                "type": "integer",
-                "example": 220
-              },
-              "target": {
-                "type": "integer",
-                "example": 500
-              },
-              "weeksToTarget": {
-                "type": "integer",
-                "nullable": true,
-                "example": 6,
-                "description": "Estimated weeks to reach `target` at the pace of the last four weeks. `null` when there were no recent deliveries."
-              }
-            },
-            "required": [
-              "delivered",
-              "target",
-              "weeksToTarget"
-            ]
           }
         },
         "required": [
@@ -2459,8 +2433,7 @@
           "versionTotals",
           "cards",
           "emails",
-          "weeks",
-          "early"
+          "weeks"
         ]
       },
       "QuestionOutcomeCounts": {
@@ -3016,7 +2989,7 @@
           "Decks"
         ],
         "summary": "Import a presentation as a deck",
-        "description": "Imports a slide presentation and creates a fully persisted image-based deck from it. Each slide is rendered to a WebP image with a matching WebP thumbnail, and speaker notes become the editable narration script for that slide (the original notes are retained separately). The rendered slide images and thumbnails are stored alongside the deck and removed when the deck is deleted. The uploaded source file is not retained on a successful import; it is only kept for failed imports, to diagnose the failure.\n\nThe `source` query parameter selects the import format. `pptx` (PowerPoint) is currently the only supported source. PowerPoint files are limited to 25 MB and 50 slides, and the request body as a whole is limited to 30 MB.\n\nImports are atomic: if any step fails, no deck or slides are created and any stored files are cleaned up. Non-fatal issues (for example, a slide with no speaker notes) are reported in the `import.warnings` array of the response.",
+        "description": "Imports a slide presentation and creates a fully persisted image-based deck from it. Each slide is rendered to a WebP image with a matching WebP thumbnail, and speaker notes become the editable narration script for that slide (the original notes are retained separately). The rendered slide images and thumbnails are stored alongside the deck and removed when the deck is deleted. The uploaded source file is not retained on a successful import; it is only kept for failed imports, to diagnose the failure.\n\nThe `source` query parameter selects the import format. `pptx` (PowerPoint) is currently the only supported source. PowerPoint files are limited to 50 MB and 50 slides, and the request body as a whole is limited to 55 MB. AI Presentations converts one import at a time, so an import sent while another is running can return `503` (`import_busy`).\n\nImports are atomic: if any step fails, no deck or slides are created and any stored files are cleaned up. Non-fatal issues (for example, a slide with no speaker notes) are reported in the `import.warnings` array of the response.",
         "security": [
           {
             "sessionCookie": []
@@ -3061,7 +3034,7 @@
                   "file": {
                     "type": "string",
                     "format": "binary",
-                    "description": "The presentation file. For `source=pptx`, exactly one `.pptx` file up to 25 MB with at most 50 slides."
+                    "description": "The presentation file. For `source=pptx`, exactly one `.pptx` file up to 50 MB with at most 50 slides."
                   }
                 }
               }
@@ -3160,7 +3133,7 @@
             }
           },
           "413": {
-            "description": "Request too large. The request body exceeds 30 MB (`request_too_large`) or the PowerPoint file exceeds 25 MB.",
+            "description": "Request too large. The request body exceeds 55 MB (`request_too_large`) or the PowerPoint file exceeds 50 MB (`file_too_large`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3170,7 +3143,7 @@
             }
           },
           "422": {
-            "description": "The presentation could not be converted into a deck. The `code` field identifies why: `rendering_failed` (the file could not be converted; re-saving from PowerPoint typically resolves this), `rendering_timeout` (the file took too long to convert; try a smaller deck), `rendered_output_too_large` (the rendered output exceeds the internal size limit; try a smaller deck), `empty_import` (the presentation contains no slides), `rendered_slide_count_mismatch` (the number of rendered slides did not match the source), or `invalid_rendered_slide` / `invalid_rendered_slide_thumbnail` / `invalid_slide_order` (a slide could not be prepared for storage). The `message` field is safe to show to end users.",
+            "description": "The presentation could not be converted into a deck. The `code` field identifies why: `rendering_failed` (the file could not be converted; re-saving from PowerPoint typically resolves this), `rendering_timeout` (the file took too long to convert; try a smaller deck), `rendering_out_of_memory` (the deck has too many large pictures to convert at once; compress the pictures in PowerPoint and import it again), `rendered_output_too_large` (the rendered output exceeds the internal size limit; try a smaller deck), `empty_import` (the presentation contains no slides), `rendered_slide_count_mismatch` (the number of rendered slides did not match the source), or `invalid_rendered_slide` / `invalid_rendered_slide_thumbnail` / `invalid_slide_order` (a slide could not be prepared for storage). The `message` field is safe to show to end users.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3181,6 +3154,16 @@
           },
           "500": {
             "description": "Internal server error (`deck_import_failed`). No deck is created and uploaded files are cleaned up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Another import is already running (`import_busy`). No deck is created. Try again in a minute.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6980,7 +6963,7 @@
           "Engagement"
         ],
         "summary": "Get current email version performance",
-        "description": "Returns performance numbers for a template's current email version: headline counts, the first email compared with the reminder, and weekly opened and started counts. Only first sends inside `range` count. `state` and `versionTotals` always cover the whole version.\n\nEach homeowner counts once, by their first send of the version, and their first reminder after it is joined to them. A homeowner who opens only the reminder counts as opened. Sends only to Demand IQ staff or to your organization's own users, deleted presentations, and sends whose subject or preview text fell back to the default are left out, as in `GET /api/delivery/template-performance`.\n\nBounces and unsubscribes on older sends may no longer be known; they count as `unknown` rather than 0. A `deckId` that doesn't belong to your organization reads as never sent.\n\nReturns `404` when email template performance isn't enabled for your organization.",
+        "description": "Returns performance numbers for a template's current email version: headline counts, the first email compared with the reminder, and weekly opened and clicked counts. Only first sends inside `range` count. `state` and `versionTotals` always cover the whole version.\n\nEach homeowner counts once, by their first send of the version, and their first reminder after it is joined to them. A homeowner who opens only the reminder counts as opened. Sends only to Demand IQ staff or to your organization's own users, deleted presentations, and sends whose subject or preview text fell back to the default are left out, as in `GET /api/delivery/template-performance`.\n\nBounces and unsubscribes on older sends may no longer be known; they count as `unknown` rather than 0. A `deckId` that doesn't belong to your organization reads as never sent.\n\nReturns `404` when email template performance isn't enabled for your organization.",
         "security": [
           {
             "bearerAuth": []
@@ -10846,7 +10829,7 @@
           "Presentations"
         ],
         "summary": "Record a presentation event",
-        "description": "Ingests interaction events from the presentation viewer (opens, presses of the intro Start button, the first time slides are shown, slide views, narration playback, video slide playback, CTA clicks, last-slide arrivals, and per-session summaries). Authenticated via an HMAC token in the request body. Every slide exit is recorded: `slide_viewed` accepts an optional `skipped` flag for views under the 2-second skip threshold, and `slide_viewed_batch` submits up to 25 slide views in one request. Narration playback outcomes are always batched via `narration_played_batch` (up to 25 outcomes per request); each outcome reports whether narration actually started, whether it completed, and seconds played vs. seconds available. `last_slide_reached` is sent once per page load when the viewer arrives on the last slide. AI Presentations records `presentation.completed` only when that slide is the presentation's last slide and the presentation is ready. It records a completion for every visit, including reloads on the last slide. `session_summary` and `narration_session_summary` are cumulative, monotone, page-exit mirrors written to PostHog only. Each request costs 1 against the per-IP rate limit of 60 requests per minute, including `narration_played_batch` requests. Every view in a batch after the first costs 1 more. For `slide_viewed_batch`, that extra cost counts against the same per-IP limit. For `narration_played_batch`, it counts against a separate narration bucket. The limit returns `429` when exceeded. The `action_detection` and `action_execution` types, and untyped Q&A interaction bodies, are acknowledged with `200` for backward compatibility but are no longer stored.",
+        "description": "Ingests interaction events from the presentation viewer (opens, arrivals through a tagged link, presses of the intro Start button, the first time slides are shown, slide views, narration playback, video slide playback, CTA clicks, last-slide arrivals, and per-session summaries). Authenticated via an HMAC token in the request body. Every slide exit is recorded: `slide_viewed` accepts an optional `skipped` flag for views under the 2-second skip threshold, and `slide_viewed_batch` submits up to 25 slide views in one request. Narration playback outcomes are always batched via `narration_played_batch` (up to 25 outcomes per request); each outcome reports whether narration actually started, whether it completed, and seconds played vs. seconds available. `last_slide_reached` is sent once per page load when the viewer arrives on the last slide. AI Presentations records `presentation.completed` only when that slide is the presentation's last slide and the presentation is ready. It records a completion for every visit, including reloads on the last slide. `session_summary` and `narration_session_summary` are cumulative, monotone, page-exit mirrors written to PostHog only. Each request costs 1 against the per-IP rate limit of 60 requests per minute, including `narration_played_batch` requests. Every view in a batch after the first costs 1 more. For `slide_viewed_batch`, that extra cost counts against the same per-IP limit. For `narration_played_batch`, it counts against a separate narration bucket. The limit returns `429` when exceeded. The `action_detection` and `action_execution` types, and untyped Q&A interaction bodies, are acknowledged with `200` for backward compatibility but are no longer stored.",
         "parameters": [
           {
             "in": "path",
@@ -10877,6 +10860,7 @@
                     "type": "string",
                     "enum": [
                       "presentation_opened",
+                      "presentation_link_clicked",
                       "presentation_started",
                       "slides_shown",
                       "slide_viewed",
@@ -10890,7 +10874,7 @@
                       "action_detection",
                       "action_execution"
                     ],
-                    "description": "Event type. `presentation_started` is sent when the viewer presses Start on the intro screen, and records a `presentation.started` event. `slides_shown` is sent once per visit, the first time the viewer shows slides. AI Presentations records the first time slides are shown to a homeowner as the presentation's start, once, and later visits never change it. Visits by Demand IQ staff, by signed-in members of your organization, in rep mode, or from presentations whose opened emails all went to Demand IQ staff or your organization's own users don't record a start. Visits from link scanners, such as Microsoft Safe Links, are ignored. `action_detection` and `action_execution` are deprecated: they are acknowledged but not stored. `video_played` is sent once per video slide whose video the viewer was offered, and records a `video.played` event."
+                    "description": "Event type. `presentation_link_clicked` is sent once per page load when the viewer page loads from a link carrying a `utm_source`, whatever screen comes first, and records a `presentation.link_clicked` event. `presentation_started` is sent when the viewer presses Start on the intro screen, and records a `presentation.started` event. `slides_shown` is sent once per visit, the first time the viewer shows slides. AI Presentations records the first time slides are shown to a homeowner as the presentation's start, once, and later visits never change it. Visits by Demand IQ staff, by signed-in members of your organization, in rep mode, or from presentations whose opened emails all went to Demand IQ staff or your organization's own users don't record a start. Visits from link scanners, such as Microsoft Safe Links, are ignored. `action_detection` and `action_execution` are deprecated: they are acknowledged but not stored. `video_played` is sent once per video slide whose video the viewer was offered, and records a `video.played` event."
                   },
                   "pointerCoarse": {
                     "type": "boolean",
@@ -10902,7 +10886,7 @@
                   },
                   "openSource": {
                     "type": "string",
-                    "description": "The `utm_source` value from the presentation link. Optional. Applies to `presentation_opened`. AI Presentations lower-cases it and keeps it only when it is 1 to 40 characters of `a-z`, `0-9`, `_`, or `-`. Any other value is dropped."
+                    "description": "The `utm_source` value from the presentation link. Optional for `presentation_opened`. Required for `presentation_link_clicked`, which records nothing when the value is dropped. AI Presentations lower-cases it and keeps it only when it is 1 to 40 characters of `a-z`, `0-9`, `_`, or `-`. Any other value is dropped."
                   },
                   "viewId": {
                     "type": "string",
@@ -10911,7 +10895,7 @@
                   },
                   "slideId": {
                     "type": "string",
-                    "description": "Slide ID. Required for `slide_viewed`, `video_played`, and `last_slide_reached`. For `last_slide_reached`, send the presentation snapshot slide ID (the `deck_presentation_slides` row ID), not the deck slide ID. AI Presentations ignores any other ID and does not record `presentation.completed`. IDs longer than 100 characters are rejected with `400`."
+                    "description": "Slide ID. Required for `slide_viewed`, `video_played`, and `last_slide_reached`. Send the presentation snapshot slide ID (the `deck_presentation_slides` row ID). For `slide_viewed`, `video_played`, and narration outcomes, AI Presentations also resolves a deck slide ID to the matching slide of this presentation. For `last_slide_reached`, AI Presentations ignores any other ID and does not record `presentation.completed`. IDs longer than 100 characters are rejected with `400`."
                   },
                   "slideIndex": {
                     "type": "integer"

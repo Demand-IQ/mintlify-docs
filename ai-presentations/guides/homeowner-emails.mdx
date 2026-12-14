@@ -238,11 +238,12 @@ Each send emits an `email.sent` event. Opens emit `email.opened`. Failures emit 
 
 ### Compare email copy performance
 
-Call `GET /api/delivery/template-performance` to compare versions of a template's email copy. AI Presentations records a new template version when you save a template with changed subject, preview text, body, CTA label, or sender name. Changing the picture at the top of the email also records a new version. Each template has one active version, which is the copy it sends now. A version stores the copy before tokens are filled in. For each version, the response returns how many first emails were sent, delivered, and opened, and how many homeowners started the presentation.
+Call `GET /api/delivery/template-performance` to compare versions of a template's email copy. AI Presentations records a new template version when you save a template with changed subject, preview text, body, CTA label, or sender name. Changing the picture at the top of the email also records a new version. Each template has one active version, which is the copy it sends now. A version stores the copy before tokens are filled in. For each version, the response returns how many first emails were sent, delivered, and opened, how many homeowners started the presentation, and how many arrived through the email's link.
 
 - AI Presentations counts each presentation once, under the version used for its first email to a recipient outside Demand IQ and your organization's own users. Manual sends, including sends to override recipients, count. Opens of a later reminder don't count toward any version.
 - Compare versions on `emailOpened`, which counts opens by a person over delivered emails. Automatic opens are excluded.
 - `started` counts homeowners who started the presentation after the first email, over first emails a person opened. A start is the first time the viewer shows slides to a homeowner. Visits by Demand IQ staff, by members of your organization, in rep mode, and by link scanners and bots such as Microsoft Safe Links or a messaging app building a link preview don't count. Opened emails sent before AI Presentations began recording starts count as `unknown`.
+- `clicked` counts homeowners who arrived through the email's link after the first email, over delivered first emails. An arrival counts whatever screen the homeowner lands on, so a homeowner who leaves from the intro or loading screen still counts. The same visits that don't count toward `started` don't count here. Delivered emails sent before AI Presentations began recording email clicks count as `unknown`.
 - A version with fewer than `minimumDelivered` delivered emails has `reportable: false`. Treat its rates as directional.
 - First sends whose subject or preview text fell back to the default are reported in `fallbackSent` and left out of the rates, because the homeowner never saw that version's copy.
 - Sends where every recipient is a Demand IQ staff (`@demand-iq.com`) address are excluded, as are sends where every recipient is one of your organization's own users, and deleted presentations. A test send to a staff address before the homeowner's email doesn't count as the first email.
@@ -256,11 +257,11 @@ Pass `deckId` to list every version one template has had, with all-time counts. 
 
 Without `deckId`, the response covers your whole organization. Pass `since` and `until` to bound when the first email was sent, or omit both for the last 30 days.
 
-Call `GET /api/delivery/template-performance/current?deckId=…` for a closer look at the template's current version. The response returns sent, delivered, opened, started, bounced, and unsubscribed counts, reminder sends and opens, the first email compared with the reminder, and weekly opened and started counts.
+Call `GET /api/delivery/template-performance/current?deckId=…` for a closer look at the template's current version. The response returns sent, delivered, opened, clicked, bounced, and unsubscribed counts, reminder sends and opens, the first email compared with the reminder, and weekly opened and clicked counts. `clicked` counts homeowners who arrived through either email's link, as in `GET /api/delivery/template-performance`.
 
 - Each homeowner counts once, by their first send of the version. A homeowner who opens only the reminder counts as opened, and `reminderAddedOpens` counts those homeowners.
 - Pass `range` to choose which first sends count: `version` (since the version was first sent, the default), `30d`, `90d`, or `custom` with `from` and `to` dates in UTC.
-- `state` is `not_sent`, `early` (under 500 delivered emails), or `full`, and always covers the whole version. While the version is `early`, `early.weeksToTarget` estimates how many weeks it needs to reach 500 at the pace of the last four weeks.
+- `state` is `not_sent` before the version's first send and `full` from then on. It always covers the whole version.
 - Bounces and unsubscribes on older sends may no longer be known. They count as `unknown` rather than 0.
 
 Manage a template's versions with these endpoints:
@@ -276,8 +277,8 @@ If email template performance isn't enabled for your organization, these endpoin
 When email template performance is enabled, the **Email** tab in the template editor splits into **Edit**, **Performance**, and **Versions**:
 
 - **Edit** holds the email settings and preview.
-- **Performance** shows the current version's numbers, a send-to-started funnel, a weekly Opened and Started chart, and the first email compared with the reminder. Choose **Last 30 days**, **Last 90 days**, the version's whole run, or **Custom** dates.
-- **Versions** lists every version with its status, first send, and Opened and Started rates. Click a version's name to rename it. From its row, you can preview it, make it the current email with **Use this version**, or remove it. Click **Compare** to see an older version's results and copy side by side with the current version, with differing fields highlighted.
+- **Performance** shows the current version's numbers from its first send, a funnel from send to clicked, a weekly chart of opens and clicks, and the first email compared with the reminder. Choose **Last 30 days**, **Last 90 days**, **Since this version**, or **Custom** dates.
+- **Versions** lists every version with its status, the date it was first sent or saved, and its Sent, Opened, and Clicked numbers. The status is **Sending now** for the current email, **No longer available** for an earlier Demand IQ default, and **Not sending** for other versions. Click a version's name to rename it. Click **Preview** to see how a version looks to a sample homeowner. The row's actions menu holds **Rename**, **Compare with current**, **Switch to this version**, and **Remove**. **Compare with current** shows an older version's results and copy side by side with the current version, with differing fields highlighted.
 
 ## API reference
 
