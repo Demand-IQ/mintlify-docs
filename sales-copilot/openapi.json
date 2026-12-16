@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Sales CoPilot API",
-    "version": "1.23.0",
+    "version": "1.24.0",
     "description": "REST API for Sales CoPilot — an AI-powered presentation platform with narrated slides, live Q&A, and deck management.\n\n**Authentication**: Most endpoints require a session cookie obtained from `POST /api/auth/login`. Presentation playback endpoints (`/api/qa`, `/api/narration/*`) also accept a `presentationId` for unauthenticated viewer access.",
     "contact": {
       "name": "Demand IQ",
@@ -146,6 +146,11 @@
               }
             }
           },
+          "import": {
+            "$ref": "#/components/schemas/DeckImportState",
+            "nullable": true,
+            "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded or for a deck that was not imported"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -162,6 +167,86 @@
           "isActive",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "DeckImportState": {
+        "type": "object",
+        "description": "The latest PowerPoint import of a deck that has not succeeded",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploading",
+              "queued",
+              "running",
+              "failed"
+            ]
+          },
+          "originalFilename": {
+            "type": "string",
+            "nullable": true
+          },
+          "progress": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "stage": {
+                "type": "string"
+              },
+              "current": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "failure": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "slide": {
+                "type": "integer"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ]
+          }
+        },
+        "required": [
+          "importId",
+          "jobId",
+          "status",
+          "originalFilename",
+          "progress",
+          "failure"
         ]
       },
       "DeckSummary": {
@@ -502,6 +587,19 @@
             "nullable": true
           },
           "transitionVoiceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "cantAnswerReplyText": {
+            "type": "string",
+            "nullable": true,
+            "description": "Spoken when the assistant can't answer a question; null uses the default"
+          },
+          "cantAnswerReplyAudioUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "cantAnswerReplyVoiceId": {
             "type": "string",
             "nullable": true
           }
@@ -870,6 +968,96 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "JobStatus": {
+        "type": "object",
+        "description": "A background job. Poll `GET /api/jobs/{jobId}` every 2 seconds while `queued` or `running`.",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "progress": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "stage": {
+                "type": "string"
+              },
+              "current": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "failure": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "slide": {
+                "type": "integer"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "jobId",
+          "kind",
+          "status",
+          "progress",
+          "result",
+          "failure",
+          "createdAt",
+          "finishedAt"
         ]
       },
       "EngagementRate": {
@@ -1998,7 +2186,7 @@
           "Generation"
         ],
         "summary": "Poll generation status for every deck",
-        "description": "The latest unsettled generation job for every deck in the organization, keyed by deck id. Completed jobs are omitted, so a deck absent from the map has nothing running. Cheap enough to poll while a template is being built — unlike `GET /api/decks`, it carries no preview URLs.",
+        "description": "The latest unsettled generation job for every deck in the organization, keyed by deck id. Completed jobs are omitted, so a deck absent from the map has nothing running. `imports` holds the latest unfinished PowerPoint import per deck. Cheap enough to poll while a template is being built — unlike `GET /api/decks`, it carries no preview URLs.",
         "security": [
           {
             "sessionCookie": []
@@ -2017,10 +2205,17 @@
                       "additionalProperties": {
                         "$ref": "#/components/schemas/GenerationStatus"
                       }
+                    },
+                    "imports": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/DeckImportState"
+                      }
                     }
                   },
                   "required": [
-                    "statuses"
+                    "statuses",
+                    "imports"
                   ]
                 }
               }
@@ -2111,6 +2306,11 @@
                       "$ref": "#/components/schemas/GenerationStatus",
                       "nullable": true,
                       "description": "The latest unsettled generation job; null once it completed or if the deck was never generated"
+                    },
+                    "import": {
+                      "$ref": "#/components/schemas/DeckImportState",
+                      "nullable": true,
+                      "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded"
                     }
                   }
                 }
@@ -3548,6 +3748,11 @@
                   },
                   "transitionVoiceId": {
                     "type": "string"
+                  },
+                  "cantAnswerReplyText": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Empty or null clears it"
                   }
                 }
               }
@@ -3787,6 +3992,445 @@
         }
       }
     },
+    "/api/decks/import/init": {
+      "post": {
+        "tags": [
+          "Decks"
+        ],
+        "summary": "Start a PowerPoint import",
+        "description": "Creates the placeholder deck and returns a presigned URL. `PUT` the .pptx to `uploadUrl`, then call `POST /api/decks/import/{importId}/start`. Pass `deckId` to choose another file for a deck whose import failed.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "fileName": {
+                    "type": "string",
+                    "description": "Must end in .pptx"
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "description": "Up to 50 MB"
+                  },
+                  "deckId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "name",
+                  "fileName",
+                  "sizeBytes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Upload prepared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deckId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "importId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "uploadUrl": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Seconds the upload URL stays valid"
+                    }
+                  },
+                  "required": [
+                    "deckId",
+                    "importId",
+                    "uploadUrl",
+                    "expiresIn"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The deck already has a running or finished import",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "IMPORT_NOT_REPLACEABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/decks/import/{importId}/start": {
+      "post": {
+        "tags": [
+          "Decks"
+        ],
+        "summary": "Queue an uploaded PowerPoint for import",
+        "description": "Poll the returned job with `GET /api/jobs/{jobId}`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "importId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the import"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Import queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "jobId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The uploaded file is larger than the PowerPoint limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "FILE_TOO_LARGE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The upload did not finish, the import already started, or a newer file was chosen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "UPLOAD_MISSING",
+                        "IMPORT_ALREADY_STARTED",
+                        "IMPORT_NOT_STARTABLE",
+                        "IMPORT_SUPERSEDED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Get a background job",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the job"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current job status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{jobId}/retry": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Retry a failed background job",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the job"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job, requeued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The job is not failed, or its failure is not retryable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "JOB_NOT_RETRYABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/decks/{deckId}/presentations": {
       "get": {
         "tags": [
@@ -3989,7 +4633,7 @@
             }
           },
           "409": {
-            "description": "Conflict: `DECK_GENERATING` — the deck is still being generated. Transient; retry once the job settles.",
+            "description": "Conflict: `DECK_GENERATING` — the deck is still being generated or its PowerPoint import has not succeeded. Retry once it settles.",
             "content": {
               "application/json": {
                 "schema": {
