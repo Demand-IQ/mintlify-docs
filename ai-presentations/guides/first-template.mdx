@@ -112,18 +112,25 @@ Premium templates require an active subscription.
 
 ## Import a PowerPoint presentation
 
-If your deck already exists as a PowerPoint file, you can import it in one API call instead of exporting and uploading slide images yourself. `POST /api/decks/import?source=pptx` accepts a `.pptx` file as multipart form data along with a `name` and optional `description`, and returns the created deck with a `201`.
+If your deck already exists as a PowerPoint file, you can import it instead of exporting and uploading slide images yourself. AI Presentations imports the file as a background job, so no request waits on the conversion:
 
-The import creates a ready-to-edit image-based deck:
+1. Call `POST /api/decks/import/init` with a `name`, an optional `description`, the file's `fileName` (ending in `.pptx`) and its `sizeBytes`. AI Presentations creates an empty placeholder deck and returns its `deckId`, an `importId` and a presigned `uploadUrl`.
+2. Upload the `.pptx` file to `uploadUrl` with an HTTP `PUT` before the URL expires (`expiresIn`, in seconds).
+3. Call `POST /api/decks/import/{importId}/start`. It returns `202` with a `jobId`.
+4. Poll `GET /api/jobs/{jobId}` every 2 seconds while its `status` is `queued` or `running`. `progress` names the current stage and, where it applies, counts the slides done so far.
+5. When `status` is `succeeded`, `result` holds the `deckId`, the `slideCount` and a `warnings` list for non-fatal issues, such as slides with no speaker notes.
 
-- Each slide is rendered to a WebP image, with a matching WebP thumbnail, and becomes a slide in the new deck in the original order.
+The import fills the placeholder deck with a ready-to-edit image-based deck:
+
+- Each slide is rendered to a WebP image, with a matching WebP thumbnail, and becomes a slide in the deck in the original order.
 - Speaker notes become each slide's editable narration script. The original notes are kept separately, so you can always see what the script started from.
-- Slides are first saved as `Slide 1`, `Slide 2`, and so on. After the `201` response, a background pass reads each rendered image and renames the slide after what is on it. Titles appear on the next slides fetch. If the pass fails or a slide can't be read, that slide keeps its `Slide N` placeholder.
-- The response includes an `import.warnings` array for non-fatal issues, such as slides with no speaker notes (`missing_speaker_notes`).
+- Slides are first saved as `Slide 1`, `Slide 2`, and so on. After the import succeeds, a background pass reads each rendered image and renames the slide after what is on it. Titles appear on the next slides fetch. If the pass fails or a slide can't be read, that slide keeps its `Slide N` placeholder.
 
-PowerPoint files are limited to 50 MB and 50 slides, with a 55 MB cap on the whole request body. Imports are all-or-nothing: if anything fails, no deck is created and the error response tells you why. If a file cannot be converted (`rendering_failed`), re-save it from PowerPoint and try again — that rewrites the package with Microsoft's own writer and clears most conversion failures. If a deck has too many large pictures to convert at once (`rendering_out_of_memory`), compress the pictures in PowerPoint (**File** > **Compress Pictures**) and import it again. When another import is already running, the request returns `503` with code `import_busy`. Try again in a minute.
+PowerPoint files are limited to 50 MB and 50 slides. Imports are all-or-nothing: if anything fails, no slides are saved. A failed job's `failure` gives a `code`, a `message` and a `hint` you can show to the person importing, plus the `slide` number when one slide caused it. For example, `rendering_out_of_memory` means the deck has too many large pictures to convert at once: compress the pictures in PowerPoint (**File** > **Compress Pictures**) and import it again. When `failure.retryable` is not `false`, `POST /api/jobs/{jobId}/retry` queues the same file again. To try a different file, call `POST /api/decks/import/init` again with the placeholder deck's `deckId`. AI Presentations deletes a placeholder deck whose import never succeeded once it has had no activity for 7 days and has no slides or presentations.
 
-The rendered slide images and thumbnails are stored with the deck and removed when the deck is deleted (`DELETE /api/decks/{deckId}`). The uploaded PowerPoint file itself is not kept on a successful import — it is only stored for a failed import, to help diagnose the failure. See the API Reference for full request and response shapes.
+Until its import succeeds, a deck can't be used for presentations: `POST /api/decks/{deckId}/presentations` returns `409` with code `DECK_GENERATING`. `GET /api/decks`, `GET /api/decks/{deckId}` and `GET /api/decks/generation-status` report an unfinished or failed import in an `import` field (`imports` in the status map).
+
+The rendered slide images and thumbnails are stored with the deck and removed when the deck is deleted (`DELETE /api/decks/{deckId}`). The uploaded PowerPoint file itself is not kept on a successful import. It is only stored for a failed import, to help diagnose the failure. See the API Reference for full request and response shapes.
 
 ## Personalization tokens
 

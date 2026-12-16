@@ -91,7 +91,10 @@
                 "pages": [
                   "GET /api/decks",
                   "POST /api/decks",
-                  "POST /api/decks/import",
+                  "POST /api/decks/import/init",
+                  "POST /api/decks/import/{importId}/start",
+                  "GET /api/jobs/{jobId}",
+                  "POST /api/jobs/{jobId}/retry",
                   "GET /api/decks/{deckId}",
                   "PUT /api/decks/{deckId}",
                   "DELETE /api/decks/{deckId}",

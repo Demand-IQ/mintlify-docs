@@ -107,6 +107,10 @@
     {
       "name": "Onboarding",
       "description": "Per-user product onboarding milestones (ENG-641). Milestone endpoints are idempotent and are called by the app UI \u2014 they should not be treated as tenant-integration surface."
+    },
+    {
+      "name": "Jobs",
+      "description": "Background job status and retries"
     }
   ],
   "components": {
@@ -304,6 +308,11 @@
             "$ref": "#/components/schemas/GenerationStatus",
             "nullable": true,
             "description": "The latest unsettled generation job (pending, processing, or failed); null once it completed or if the deck was never generated"
+          },
+          "import": {
+            "$ref": "#/components/schemas/DeckImportState",
+            "nullable": true,
+            "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded or for a deck that was not imported"
           },
           "firstSlideType": {
             "type": "string",
@@ -649,6 +658,19 @@
             "nullable": true
           },
           "transitionVoiceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "cantAnswerReplyText": {
+            "type": "string",
+            "nullable": true,
+            "description": "Spoken when the assistant can't answer a question; null uses the default reply"
+          },
+          "cantAnswerReplyAudioUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "cantAnswerReplyVoiceId": {
             "type": "string",
             "nullable": true
           }
@@ -2713,6 +2735,200 @@
           "unansweredRate",
           "weeks"
         ]
+      },
+      "DeckImportState": {
+        "type": "object",
+        "description": "The latest PowerPoint import of a deck that has not succeeded yet.",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The background job running the import; null until the import is started."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploading",
+              "queued",
+              "running",
+              "failed"
+            ]
+          },
+          "originalFilename": {
+            "type": "string",
+            "nullable": true,
+            "example": "Spring Roofing Pitch.pptx"
+          },
+          "progress": {
+            "type": "object",
+            "nullable": true,
+            "description": "How far the job has got. `stage` names the current step; `current` and `total` count slides when the step works through them.",
+            "properties": {
+              "stage": {
+                "type": "string",
+                "example": "rasterize"
+              },
+              "current": {
+                "type": "integer",
+                "example": 12
+              },
+              "total": {
+                "type": "integer",
+                "example": 24
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "failure": {
+            "type": "object",
+            "nullable": true,
+            "description": "Why the job failed, in words you can show to the person who started it.",
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "rendering_out_of_memory"
+              },
+              "message": {
+                "type": "string",
+                "example": "This presentation has too many large pictures to convert."
+              },
+              "hint": {
+                "type": "string",
+                "example": "Compress the pictures in PowerPoint (File \u203a Compress Pictures), then import it again."
+              },
+              "slide": {
+                "type": "integer",
+                "description": "The slide that failed, counting from 1, when the failure belongs to one slide."
+              },
+              "retryable": {
+                "type": "boolean",
+                "description": "Whether `POST /api/jobs/{jobId}/retry` can help. `false` when the file itself is the problem."
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ]
+          }
+        },
+        "required": [
+          "importId",
+          "jobId",
+          "status",
+          "originalFilename",
+          "progress",
+          "failure"
+        ]
+      },
+      "JobStatus": {
+        "type": "object",
+        "description": "A background job, such as a PowerPoint import. Poll `GET /api/jobs/{jobId}` every 2 seconds while `status` is `queued` or `running`.",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "deck.import"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "progress": {
+            "type": "object",
+            "nullable": true,
+            "description": "How far the job has got. `stage` names the current step; `current` and `total` count slides when the step works through them.",
+            "properties": {
+              "stage": {
+                "type": "string",
+                "example": "rasterize"
+              },
+              "current": {
+                "type": "integer",
+                "example": 12
+              },
+              "total": {
+                "type": "integer",
+                "example": 24
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "Set once the job succeeds. A PowerPoint import returns `deckId`, `importId`, `slideCount` and `warnings`, a list of messages for non-fatal issues such as slides with no speaker notes."
+          },
+          "failure": {
+            "type": "object",
+            "nullable": true,
+            "description": "Why the job failed, in words you can show to the person who started it.",
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "rendering_out_of_memory"
+              },
+              "message": {
+                "type": "string",
+                "example": "This presentation has too many large pictures to convert."
+              },
+              "hint": {
+                "type": "string",
+                "example": "Compress the pictures in PowerPoint (File \u203a Compress Pictures), then import it again."
+              },
+              "slide": {
+                "type": "integer",
+                "description": "The slide that failed, counting from 1, when the failure belongs to one slide."
+              },
+              "retryable": {
+                "type": "boolean",
+                "description": "Whether `POST /api/jobs/{jobId}/retry` can help. `false` when the file itself is the problem."
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "jobId",
+          "kind",
+          "status",
+          "progress",
+          "result",
+          "failure",
+          "createdAt",
+          "finishedAt"
+        ]
       }
     }
   },
@@ -2932,7 +3148,7 @@
           "Generation"
         ],
         "summary": "Poll generation status for every deck",
-        "description": "The latest unsettled generation job for every deck in the organization, keyed by deck id. Completed jobs are omitted, so a deck absent from the map has nothing running. Cheap enough to poll while a template is being built \u2014 unlike `GET /api/decks`, it carries no preview URLs.",
+        "description": "The latest unsettled generation job for every deck in the organization, keyed by deck id. Completed jobs are omitted, so a deck absent from the map has nothing running. `imports` holds the latest unfinished PowerPoint import per deck in the same way. Cheap enough to poll while a template is being built \u2014 unlike `GET /api/decks`, it carries no preview URLs.",
         "security": [
           {
             "sessionCookie": []
@@ -2951,10 +3167,18 @@
                       "additionalProperties": {
                         "$ref": "#/components/schemas/GenerationStatus"
                       }
+                    },
+                    "imports": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/DeckImportState"
+                      },
+                      "description": "The latest unfinished PowerPoint import per deck, keyed by deck id"
                     }
                   },
                   "required": [
-                    "statuses"
+                    "statuses",
+                    "imports"
                   ]
                 }
               }
@@ -2983,41 +3207,28 @@
         }
       }
     },
-    "/api/decks/import": {
+    "/api/decks/import/init": {
       "post": {
         "tags": [
           "Decks"
         ],
-        "summary": "Import a presentation as a deck",
-        "description": "Imports a slide presentation and creates a fully persisted image-based deck from it. Each slide is rendered to a WebP image with a matching WebP thumbnail, and speaker notes become the editable narration script for that slide (the original notes are retained separately). The rendered slide images and thumbnails are stored alongside the deck and removed when the deck is deleted. The uploaded source file is not retained on a successful import; it is only kept for failed imports, to diagnose the failure.\n\nThe `source` query parameter selects the import format. `pptx` (PowerPoint) is currently the only supported source. PowerPoint files are limited to 50 MB and 50 slides, and the request body as a whole is limited to 55 MB. AI Presentations converts one import at a time, so an import sent while another is running can return `503` (`import_busy`).\n\nImports are atomic: if any step fails, no deck or slides are created and any stored files are cleaned up. Non-fatal issues (for example, a slide with no speaker notes) are reported in the `import.warnings` array of the response.",
+        "summary": "Start a PowerPoint import",
+        "description": "Creates an empty placeholder deck and returns a presigned `uploadUrl`. Upload the `.pptx` file to `uploadUrl` with an HTTP `PUT`, then call `POST /api/decks/import/{importId}/start` to queue the import.\n\nPowerPoint files are limited to 50 MB and 50 slides. To choose another file for a deck whose import failed, pass that deck's `deckId`; the placeholder deck is reused under the new `name`.",
         "security": [
           {
             "sessionCookie": []
           }
         ],
-        "parameters": [
-          {
-            "name": "source",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "pptx"
-              ]
-            },
-            "description": "Slide import source format. Only `pptx` is currently supported."
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
-            "multipart/form-data": {
+            "application/json": {
               "schema": {
                 "type": "object",
                 "required": [
                   "name",
-                  "file"
+                  "fileName",
+                  "sizeBytes"
                 ],
                 "properties": {
                   "name": {
@@ -3031,10 +3242,21 @@
                     "maxLength": 10000,
                     "description": "Optional deck description."
                   },
-                  "file": {
+                  "fileName": {
                     "type": "string",
-                    "format": "binary",
-                    "description": "The presentation file. For `source=pptx`, exactly one `.pptx` file up to 50 MB with at most 50 slides."
+                    "maxLength": 255,
+                    "description": "Name of the file. Must end in `.pptx`.",
+                    "example": "Spring Roofing Pitch.pptx"
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "description": "Size of the file in bytes, up to 50 MB.",
+                    "example": 18874368
+                  },
+                  "deckId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "A deck whose import failed, to import another file into it."
                   }
                 }
               }
@@ -3043,77 +3265,42 @@
         },
         "responses": {
           "201": {
-            "description": "Deck created from the imported presentation",
+            "description": "Upload prepared",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "deck",
-                    "import"
-                  ],
                   "properties": {
-                    "deck": {
-                      "$ref": "#/components/schemas/Deck"
+                    "deckId": {
+                      "type": "string",
+                      "format": "uuid"
                     },
-                    "import": {
-                      "type": "object",
-                      "required": [
-                        "id",
-                        "source",
-                        "status",
-                        "warnings"
-                      ],
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "description": "Identifier of the import record."
-                        },
-                        "source": {
-                          "type": "string",
-                          "example": "pptx"
-                        },
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "succeeded"
-                          ],
-                          "description": "Always `succeeded` in a 201 response. Failed imports return an error status code instead."
-                        },
-                        "warnings": {
-                          "type": "array",
-                          "description": "Non-fatal issues encountered during the import.",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "code",
-                              "message"
-                            ],
-                            "properties": {
-                              "code": {
-                                "type": "string",
-                                "example": "missing_speaker_notes"
-                              },
-                              "message": {
-                                "type": "string"
-                              },
-                              "slideIndex": {
-                                "type": "integer",
-                                "description": "Zero-based index of the affected slide, when the warning applies to a single slide."
-                              }
-                            }
-                          }
-                        }
-                      }
+                    "importId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "uploadUrl": {
+                      "type": "string",
+                      "format": "uri",
+                      "description": "Presigned URL to `PUT` the file to."
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Seconds the upload URL stays valid"
                     }
-                  }
+                  },
+                  "required": [
+                    "deckId",
+                    "importId",
+                    "uploadUrl",
+                    "expiresIn"
+                  ]
                 }
               }
             }
           },
           "400": {
-            "description": "Bad request. The `code` field identifies the problem: `source_required` (missing `source` query parameter), `unsupported_source` (the response also includes a `supportedSources` array), `invalid_form_data`, `invalid_metadata`, or `invalid_pptx` (wrong extension, media type, or unreadable file).",
+            "description": "Bad request: a missing name, a file name that does not end in `.pptx`, or a file larger than 50 MB. The `error` field says which.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3132,8 +3319,8 @@
               }
             }
           },
-          "413": {
-            "description": "Request too large. The request body exceeds 55 MB (`request_too_large`) or the PowerPoint file exceeds 50 MB (`file_too_large`).",
+          "404": {
+            "description": "The `deckId` was not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -3142,8 +3329,221 @@
               }
             }
           },
-          "422": {
-            "description": "The presentation could not be converted into a deck. The `code` field identifies why: `rendering_failed` (the file could not be converted; re-saving from PowerPoint typically resolves this), `rendering_timeout` (the file took too long to convert; try a smaller deck), `rendering_out_of_memory` (the deck has too many large pictures to convert at once; compress the pictures in PowerPoint and import it again), `rendered_output_too_large` (the rendered output exceeds the internal size limit; try a smaller deck), `empty_import` (the presentation contains no slides), `rendered_slide_count_mismatch` (the number of rendered slides did not match the source), or `invalid_rendered_slide` / `invalid_rendered_slide_thumbnail` / `invalid_slide_order` (a slide could not be prepared for storage). The `message` field is safe to show to end users.",
+          "409": {
+            "description": "The deck already has a running or finished import (`IMPORT_NOT_REPLACEABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "IMPORT_NOT_REPLACEABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/decks/import/{importId}/start": {
+      "post": {
+        "tags": [
+          "Decks"
+        ],
+        "summary": "Queue an uploaded PowerPoint for import",
+        "description": "Checks the uploaded file's size and queues the import as a background job. Poll the returned `jobId` with `GET /api/jobs/{jobId}` until its `status` is `succeeded` or `failed`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "importId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the import, from `POST /api/decks/import/init`"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Import queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "jobId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The uploaded file is larger than 50 MB (`FILE_TOO_LARGE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "FILE_TOO_LARGE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Import not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The upload did not finish (`UPLOAD_MISSING`), the import already started (`IMPORT_ALREADY_STARTED`), the import cannot be started (`IMPORT_NOT_STARTABLE`), or a newer file was chosen for the deck (`IMPORT_SUPERSEDED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "UPLOAD_MISSING",
+                        "IMPORT_ALREADY_STARTED",
+                        "IMPORT_NOT_STARTABLE",
+                        "IMPORT_SUPERSEDED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Get a background job",
+        "description": "Returns a background job's status, progress and, once it finishes, its result or failure.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the job"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current job status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -3153,7 +3553,55 @@
             }
           },
           "500": {
-            "description": "Internal server error (`deck_import_failed`). No deck is created and uploaded files are cleaned up.",
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{jobId}/retry": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Retry a failed background job",
+        "description": "Queues a failed job again. Only a job whose `failure.retryable` is not `false` can be retried.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the job"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job, queued again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -3162,8 +3610,43 @@
               }
             }
           },
-          "503": {
-            "description": "Another import is already running (`import_busy`). No deck is created. Try again in a minute.",
+          "404": {
+            "description": "Job not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The job has not failed, or its failure is not retryable (`JOB_NOT_RETRYABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "JOB_NOT_RETRYABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
             "content": {
               "application/json": {
                 "schema": {
@@ -3237,6 +3720,11 @@
                       "$ref": "#/components/schemas/GenerationStatus",
                       "nullable": true,
                       "description": "The latest unsettled generation job; null once it completed or if the deck was never generated"
+                    },
+                    "import": {
+                      "$ref": "#/components/schemas/DeckImportState",
+                      "nullable": true,
+                      "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded"
                     }
                   }
                 }
@@ -4565,7 +5053,7 @@
           "Q&A"
         ],
         "summary": "Get Q&A settings",
-        "description": "Returns the customizable resume and transition prompts for the deck's Q&A experience.",
+        "description": "Returns the customizable resume and transition prompts and the \"can't answer\" reply for the deck's Q&A experience, with their recorded audio.",
         "security": [
           {
             "sessionCookie": []
@@ -4637,6 +5125,7 @@
           "Q&A"
         ],
         "summary": "Update Q&A settings",
+        "description": "Updates the deck's Q&A prompts. Changing a prompt's text clears its recording. Before responding, AI Presentations records audio in the deck's voice for every prompt that has none; a prompt that fails to record is saved without audio and spoken live.",
         "security": [
           {
             "sessionCookie": []
@@ -4672,6 +5161,13 @@
                   },
                   "transitionVoiceId": {
                     "type": "string"
+                  },
+                  "cantAnswerReplyText": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 500,
+                    "description": "What the assistant says when it can't answer a question. Up to 500 characters, with no personalization tokens. Empty or null clears it, so the default reply is used.",
+                    "example": "Great question. I'll have our project manager call you with the details tomorrow."
                   }
                 }
               }
@@ -4695,7 +5191,7 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request, for example a \"can't answer\" reply over 500 characters or one that uses personalization tokens",
             "content": {
               "application/json": {
                 "schema": {
@@ -4991,7 +5487,7 @@
           "Presentations"
         ],
         "summary": "Create a presentation",
-        "description": "Creates a personalized presentation. Provide `homeowner`, `prospect_id`, or both \u2014 at least one is required. With only `homeowner`, a new prospect is created from it. With only `prospect_id`, homeowner data is fetched from that prospect's journey. With both, the supplied homeowner data is used as-is and the existing prospect is attached (it must be visible to your credential \u2014 otherwise 422 `PROSPECT_NOT_FOUND`). The address is validated via Google Geocoding. Returns a shareable URL immediately; audio generation may continue in the background.\n\nPrice inputs are optional. If a product pricing slide uses formula variables that are not supplied, the price is deferred \u2014 the slide displays a placeholder instead of failing. Deferred prices can be resolved later when the missing values become available (e.g., after roof measurements). AI Presentations defers a measurement-backed variable only when a formula on one of the deck's product-pricing slides references it. Price variables left in the deck's settings after their product slide was removed, or after its formula stopped referencing them, are ignored. While the deck itself is still being generated, the request is refused with 409 `DECK_GENERATING`: a presentation is a permanent snapshot of the deck at creation time, so one taken mid-generation would be permanently missing slides. Retry once the generation job completes.",
+        "description": "Creates a personalized presentation. Provide `homeowner`, `prospect_id`, or both \u2014 at least one is required. With only `homeowner`, a new prospect is created from it. With only `prospect_id`, homeowner data is fetched from that prospect's journey. With both, the supplied homeowner data is used as-is and the existing prospect is attached (it must be visible to your credential \u2014 otherwise 422 `PROSPECT_NOT_FOUND`). The address is validated via Google Geocoding. Returns a shareable URL immediately; audio generation may continue in the background.\n\nPrice inputs are optional. If a product pricing slide uses formula variables that are not supplied, the price is deferred \u2014 the slide displays a placeholder instead of failing. Deferred prices can be resolved later when the missing values become available (e.g., after roof measurements). AI Presentations defers a measurement-backed variable only when a formula on one of the deck's product-pricing slides references it. Price variables left in the deck's settings after their product slide was removed, or after its formula stopped referencing them, are ignored. While the deck itself is still being generated, or its PowerPoint import has not succeeded, the request is refused with 409 `DECK_GENERATING`: a presentation is a permanent snapshot of the deck at creation time, so one taken mid-generation would be permanently missing slides. Retry once the generation or import job completes.",
         "security": [
           {
             "sessionCookie": []
@@ -5114,7 +5610,7 @@
             }
           },
           "409": {
-            "description": "Conflict: `DECK_GENERATING` \u2014 the deck is still being generated. This check runs before the empty-deck check, so a job that has not written its first slide yet returns 409, not 400. Transient; retry once the job settles.",
+            "description": "Conflict: `DECK_GENERATING` \u2014 the deck is still being generated or its PowerPoint import has not succeeded. This check runs before the empty-deck check, so a job that has not written its first slide yet returns 409, not 400. Transient; retry once the job settles.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11442,7 +11938,7 @@
                   },
                   "text": {
                     "type": "string",
-                    "minLength": 1
+                    "description": "The prompt text to record. Required for `resume` and `transition`. For `cantAnswer`, an empty string records the default reply."
                   },
                   "voiceId": {
                     "type": "string"
@@ -11451,7 +11947,8 @@
                     "type": "string",
                     "enum": [
                       "resume",
-                      "transition"
+                      "transition",
+                      "cantAnswer"
                     ],
                     "default": "resume"
                   }
