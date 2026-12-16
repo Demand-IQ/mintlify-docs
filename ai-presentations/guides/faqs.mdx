@@ -26,13 +26,14 @@ Each FAQ in the list has edit and delete buttons. Updating the answer text will 
 
 ## Q&A experience settings
 
-At the top of the FAQs tab, there are two prompt settings that control what AI Presentations says after answering a question:
+At the top of the FAQs tab, three settings control what AI Presentations says around a homeowner's question:
 
-- **Transition Prompt Text** — plays immediately after the answer, e.g. *"I hope that helps!"*
-- **Resume Prompt Text** — plays after the transition, asking if the homeowner wants to continue, e.g. *"Would you like to pick up where we left off?"*
+- **Transition Prompt**: plays immediately after the answer, e.g. *"I hope that helps!"*
+- **Resume Prompt**: plays after the transition, asking if the homeowner wants to continue, e.g. *"Would you like to pick up where we left off?"*
+- **When the assistant can't answer**: what the assistant says when a homeowner asks something your slides and knowledge base don't cover. It can be up to 500 characters and can't use personalization tokens. Leave it blank to use the default reply. You still get notified about the question.
 
-After editing either prompt, click **Save Prompt**, then **Generate Audio** to update the spoken version.
+After editing any of them, click **Save Changes**. Saving records audio in the deck's voice for every prompt that doesn't have it yet, so each one shows **Audio Ready** with a player. Click **Regenerate Audio** to record a new take. If a recording fails, the prompt is saved without audio and spoken live instead.
 
 ## What happens when there's no matching FAQ
 
-If a homeowner asks something that doesn't match any of your FAQs, AI Presentations generates a response from the content of the current slide. The homeowner always gets an answer — FAQs just make it more precise for the questions you care about most.
+If a homeowner asks something that doesn't match any of your FAQs, AI Presentations generates a response from the content of your slides and knowledge base. If neither covers the question, the homeowner hears your "can't answer" reply. Homeowners asking in English hear its recording; other languages are translated and spoken live.
