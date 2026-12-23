@@ -50,14 +50,20 @@ Slides can be reordered by dragging them into the order you want.
 
 ### Fix text that's too small for phones
 
-Most homeowners watch on a phone, where slides shrink to fit the screen. AI Presentations checks the text on every image slide in the background whenever you add, replace, import, or generate its image. Short text such as labels, badges, and fine print is never flagged. Only blocks of more than 10 words count.
+Most homeowners watch on a phone, where slides shrink to fit the screen. AI Presentations checks the text on every image slide in the background whenever you add, replace, import, or generate its image. It measures the text and labels each block. Slide copy of two or more words flags the slide when it would be under 7 px tall on a 375 px-wide phone. Text in photos, logos, fine print, and page numbers is never flagged. Slides checked before labeling existed, or whose labeling failed, are flagged only for blocks of more than 10 words.
 
 When a slide's body text would be too small to read on a phone, the editor shows it two ways:
 
 - A coral banner at the top of the editor reads *N of M slides are too small to read on a phone*. Click **Review slides** to jump to the next flagged slide.
 - The flagged slide's tile in the **Slides** tab gets a coral border and a *Text too small for phones* warning.
 
-To fix a flagged slide, change its **Hero Image** to a version with larger text. The warning and banner clear on their own once the new image passes the check, without a page refresh.
+A flagged slide also shows a bar above it, *This slide is hard to read on a phone*, with three choices:
+
+- **Replace slide** uploads a new picture for the slide. Use a version with larger text. The warning and banner clear on their own once the new picture passes the check, without a page refresh.
+- **See it on a phone** shows the slide at phone width.
+- **Keep it anyway** keeps the slide as it is after you confirm. The warning stays hidden until you change the slide's picture.
+
+Through the API, send `textWarningDismissed: true` to `PUT /api/slides/{slideId}` to keep a flagged slide. AI Presentations returns `409` when the slide is no longer flagged.
 
 ## Preview your template
 
@@ -131,6 +137,14 @@ PowerPoint files are limited to 50 MB and 50 slides. Imports are all-or-nothing:
 Until its import succeeds, a deck can't be used for presentations: `POST /api/decks/{deckId}/presentations` returns `409` with code `DECK_GENERATING`. `GET /api/decks`, `GET /api/decks/{deckId}` and `GET /api/decks/generation-status` report an unfinished or failed import in an `import` field (`imports` in the status map).
 
 The rendered slide images and thumbnails are stored with the deck and removed when the deck is deleted (`DELETE /api/decks/{deckId}`). The uploaded PowerPoint file itself is not kept on a successful import. It is only stored for a failed import, to help diagnose the failure. See the API Reference for full request and response shapes.
+
+### Replace a template's slides with a PowerPoint
+
+To swap every slide of a template that already has slides, click **Replace Presentation** in the **Slides** tab, below **Add Slide**, and choose one `.pptx` file. The dialog warns that your current slides and narration will be deleted and can't be recovered. There is no second confirmation step.
+
+Your current slides stay until the import succeeds. AI Presentations then deletes them and saves the new ones in one step. It also clears the email picture slide, FAQ **Related Slide** links, and AI answers cached from the old slides. The template's name and every other setting stay the same. A replacement that fails or is cancelled leaves the current slides in place.
+
+Through the API, call `POST /api/decks/import/init` with the template's `deckId` and `replaceSlides: true`, then upload and start the import as above. `name` isn't needed. To cancel a replacement that failed or was never started, call `DELETE /api/decks/import/{importId}`. A replacement can't start while slide generation is running on the template, and `POST /api/decks/{deckId}/generate` returns `409` while a replacement is running. A replacement doesn't block new presentations from the template. While it is queued, running, or failed, `GET /api/decks/{deckId}` reports it in the `import` field with `replacesSlides: true`.
 
 ## Personalization tokens
 

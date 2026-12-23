@@ -312,7 +312,7 @@
           "import": {
             "$ref": "#/components/schemas/DeckImportState",
             "nullable": true,
-            "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded or for a deck that was not imported"
+            "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded or for a deck that was not imported. A slide replacement never shows here, except on `GET /api/decks/{deckId}` once it is started"
           },
           "firstSlideType": {
             "type": "string",
@@ -802,7 +802,7 @@
             "type": "string",
             "format": "date-time",
             "nullable": true,
-            "description": "When the presentation link was first requested. Stamped server-side on the document request for `/p/{presentationId}`, before any client JS runs. This is what flips the badge to Viewed. `null` until the link has been opened at least once."
+            "description": "When a homeowner first opened the presentation, or first reached its slides. Visits by link scanners, your own team, and Demand IQ staff don't set it. This is what flips the badge to Viewed. `null` until a homeowner has opened it. A presentation opened before this rule existed can hold the first page load by anyone."
           },
           "deletedAt": {
             "type": "string",
@@ -1511,6 +1511,18 @@
             "type": "object",
             "description": "Event payload. Carries identifiers (e.g. `presentationId`, `deliveryId`), never contact details such as email addresses. On entries with `archivedAt` set, the payload is reduced to identifier and classification fields; question and answer text is removed."
           },
+          "visitId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The viewer's browser tab the event came from, so you can group one visit's events. Set on events recorded by the viewer, such as opens, starts, slide views, narration, video, CTA clicks, completions, and questions. `null` on link clicks, email events, server-side events, and entries recorded before the field existed."
+          },
+          "deckSlideId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The template slide on screen when the event happened. The same across every presentation built from the template. Set on slide views, narration, video, CTA clicks, completions, and question events when the slide is known. `null` otherwise."
+          },
           "recipientEmail": {
             "type": "string",
             "nullable": true,
@@ -1530,7 +1542,7 @@
               "viewed",
               null
             ],
-            "description": "Present on `email.sent` entries only. Why the delivery attempt was skipped, resolved from the delivery attempt referenced by the payload's `deliveryId`. `no_email` means the homeowner had no email address. `suppressed` means a recipient previously hard-bounced, reported spam, or unsubscribed within the last 90 days, so AI Presentations sent nothing. The remaining values apply to reminder attempts (`variant` is `reminder`): `opened` means the homeowner already opened the first email, `viewed` means the homeowner already viewed the presentation, `no_initial_send` means the first email was never sent, `reminder_disabled` means reminders are off for the deck's template, and `presentation_parked` or `presentation_failed` means the presentation isn't ready. `null` when the attempt was not skipped."
+            "description": "Present on `email.sent` entries only. Why the delivery attempt was skipped, resolved from the delivery attempt referenced by the payload's `deliveryId`. `no_email` means the homeowner had no email address. `suppressed` means a recipient previously hard-bounced, reported spam, or unsubscribed within the last 90 days, so AI Presentations sent nothing. The remaining values apply to reminder attempts (`variant` is `reminder`): `opened` and `viewed` appear only on reminders skipped before AI Presentations stopped holding reminders back for opens and views, `no_initial_send` means the first email was never sent, `reminder_disabled` means reminders are off for the deck's template, and `presentation_parked` or `presentation_failed` means the presentation isn't ready. `null` when the attempt was not skipped."
           },
           "variant": {
             "type": "string",
@@ -1540,7 +1552,7 @@
               "reminder",
               null
             ],
-            "description": "Present on `email.sent` entries only. Which send the delivery attempt represents, resolved from the delivery attempt referenced by the payload's `deliveryId`. `initial` is the first presentation email. `reminder` is the follow-up sent to a homeowner who never opened the first email. `null` when no matching delivery attempt was found. The activity log labels reminder entries as `Reminder Sent`, `Reminder Failed`, `Reminder Not Needed` (skipped because of `opened` or `viewed`), or `Reminder Not Sent` (any other skip reason, including `reminder_disabled`)."
+            "description": "Present on `email.sent` entries only. Which send the delivery attempt represents, resolved from the delivery attempt referenced by the payload's `deliveryId`. `initial` is the first presentation email. `reminder` is the follow-up sent after the first email. `null` when no matching delivery attempt was found. The activity log labels reminder entries as `Reminder Sent`, `Reminder Failed`, `Reminder Not Needed` (an older reminder skipped because of `opened` or `viewed`), or `Reminder Not Sent` (any other skip reason, including `reminder_disabled`)."
           },
           "machineOpen": {
             "type": "boolean",
@@ -1778,7 +1790,7 @@
                 "$ref": "#/components/schemas/EngagementFunnelStep"
               }
             ],
-            "description": "Presentations whose viewer page loaded at least once. A presentation opened from a copied link counts toward `count` but not toward `overPrevious`, which is over Sent."
+            "description": "Presentations a homeowner opened at least once. Visits by link scanners, your own team, and Demand IQ staff don't count. A presentation opened from a copied link counts toward `count` but not toward `overPrevious`, which is over Sent."
           },
           "started": {
             "allOf": [
@@ -2764,6 +2776,10 @@
             "nullable": true,
             "example": "Spring Roofing Pitch.pptx"
           },
+          "replacesSlides": {
+            "type": "boolean",
+            "description": "`true` when the import replaces the slides of a deck that already has them."
+          },
           "progress": {
             "type": "object",
             "nullable": true,
@@ -2824,6 +2840,7 @@
           "jobId",
           "status",
           "originalFilename",
+          "replacesSlides",
           "progress",
           "failure"
         ]
@@ -2939,7 +2956,7 @@
           "Activity"
         ],
         "summary": "List recent activity",
-        "description": "Returns the 10 most recent presentation events for your organization, enriched with the homeowner name, address, and template ID for deep-linking. Events for presentations that have been deleted are excluded.",
+        "description": "Returns the 10 most recent presentation events for your organization, enriched with the homeowner name, address, and template ID for deep-linking. Events for presentations that have been deleted are excluded. Slide views, narration plays, most background events, and `presentation.opened` entries for visits by link scanners, your own team, and Demand IQ staff are left out, so CTA clicks and bookings stay on the list.",
         "security": [
           {
             "sessionCookie": []
@@ -3213,7 +3230,7 @@
           "Decks"
         ],
         "summary": "Start a PowerPoint import",
-        "description": "Creates an empty placeholder deck and returns a presigned `uploadUrl`. Upload the `.pptx` file to `uploadUrl` with an HTTP `PUT`, then call `POST /api/decks/import/{importId}/start` to queue the import.\n\nPowerPoint files are limited to 50 MB and 50 slides. To choose another file for a deck whose import failed, pass that deck's `deckId`; the placeholder deck is reused under the new `name`.",
+        "description": "Creates an empty placeholder deck and returns a presigned `uploadUrl`. Upload the `.pptx` file to `uploadUrl` with an HTTP `PUT`, then call `POST /api/decks/import/{importId}/start` to queue the import.\n\nPowerPoint files are limited to 50 MB and 50 slides. To choose another file for a deck whose import failed, pass that deck's `deckId`; the placeholder deck is reused under the new `name`.\n\nTo replace every slide of a deck that already has slides, pass its `deckId` with `replaceSlides: true`. `name` is then optional and ignored: the deck keeps its name and settings. The current slides stay until the import succeeds, then AI Presentations deletes them and saves the new ones. A replacement that fails leaves the current slides in place. Cancel it with `DELETE /api/decks/import/{importId}`.",
         "security": [
           {
             "sessionCookie": []
@@ -3226,7 +3243,6 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "name",
                   "fileName",
                   "sizeBytes"
                 ],
@@ -3234,7 +3250,7 @@
                   "name": {
                     "type": "string",
                     "maxLength": 255,
-                    "description": "Name for the new deck.",
+                    "description": "Name for the new deck. Required unless `replaceSlides` is `true`.",
                     "example": "Spring Roofing Pitch"
                   },
                   "description": {
@@ -3256,7 +3272,12 @@
                   "deckId": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "A deck whose import failed, to import another file into it."
+                    "description": "A deck whose import failed, to import another file into it. With `replaceSlides`, the deck whose slides to replace."
+                  },
+                  "replaceSlides": {
+                    "type": "boolean",
+                    "description": "Replace every slide of the deck named by `deckId` when the import succeeds. The deck keeps its name and settings.",
+                    "example": true
                   }
                 }
               }
@@ -3330,7 +3351,7 @@
             }
           },
           "409": {
-            "description": "The deck already has a running or finished import (`IMPORT_NOT_REPLACEABLE`)",
+            "description": "The deck already has a running or finished import, or, with `replaceSlides`, an import or slide generation is still running on it (`IMPORT_NOT_REPLACEABLE`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3343,6 +3364,108 @@
                       "type": "string",
                       "enum": [
                         "IMPORT_NOT_REPLACEABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/decks/import/{importId}": {
+      "delete": {
+        "tags": [
+          "Decks"
+        ],
+        "summary": "Cancel a slide replacement",
+        "description": "Cancels a slide replacement that failed or was never started, and removes its uploaded file. The deck and its current slides are untouched. Only works for an import started with `replaceSlides: true`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "importId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the import, from `POST /api/decks/import/init`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Import cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No slide replacement with this ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The import is queued or running, or has already succeeded (`IMPORT_NOT_CANCELLABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "IMPORT_NOT_CANCELLABLE"
                       ]
                     }
                   },
@@ -3724,7 +3847,7 @@
                     "import": {
                       "$ref": "#/components/schemas/DeckImportState",
                       "nullable": true,
-                      "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded"
+                      "description": "The latest PowerPoint import while it is uploading, queued, running or failed; null once it succeeded. A slide replacement never shows here, except on `GET /api/decks/{deckId}` once it is started"
                     }
                   }
                 }
@@ -4338,6 +4461,13 @@
                     "type": "string",
                     "nullable": true,
                     "description": "YouTube link for the video. Allowed only on `video` slides; other slide types return `400`. Stored in canonical `https://www.youtube.com/watch?v=<id>` form. Send `null` or an empty string to clear it."
+                  },
+                  "textWarningDismissed": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ],
+                    "description": "Send `true` to keep a slide flagged as too small to read on a phone. The warning stays hidden until the slide's image changes. Any other value returns `400`. Returns `409` when the slide is no longer flagged."
                   }
                 }
               }
@@ -4382,6 +4512,16 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`textWarningDismissed` was sent for a slide that is no longer flagged",
             "content": {
               "application/json": {
                 "schema": {
@@ -5327,6 +5467,16 @@
               }
             }
           },
+          "409": {
+            "description": "A slide replacement is running on the deck. Try again when the import finishes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {
@@ -5844,7 +5994,7 @@
           "Presentations"
         ],
         "summary": "Send a follow-up email for an ingested presentation",
-        "description": "Sends a follow-up email, such as a reminder, for a presentation that `POST /api/decks/{deckId}/ingest` created. Name the presentation with `presentation_id`, or with the `deck_id` and `source_event_id` you passed to ingest. Server-to-server callers authenticate with a Bearer token. A company credential only reaches its own company's presentations.\n\nEvery decided outcome returns `200`: `sent`, `skipped` with a `reason`, or `failed`. AI Presentations records each outcome as one delivery attempt per `idempotency_key`. A repeated key returns the original result without sending again. The safety checks (suppressed address, parked or failed presentation, no first email sent, reminders turned off for the deck) always run. `skip_if` only adds conditions.\n\n`409` with code `SEND_IN_PROGRESS` means another call with the same key hasn't finished. Retry it with the same key. `5xx` responses are also safe to retry with the same key.",
+        "description": "Sends a follow-up email, such as a reminder, for a presentation that `POST /api/decks/{deckId}/ingest` created. Name the presentation with `presentation_id`, or with the `deck_id` and `source_event_id` you passed to ingest. Server-to-server callers authenticate with a Bearer token. A company credential only reaches its own company's presentations.\n\nEvery decided outcome returns `200`: `sent`, `skipped` with a `reason`, or `failed`. AI Presentations records each outcome as one delivery attempt per `idempotency_key`. A repeated key returns the original result without sending again. The safety checks (suppressed address, parked or failed presentation, no first email sent, reminders turned off for the deck) always run. A reminder is not held back because the homeowner opened the first email or viewed the presentation.\n\n`409` with code `SEND_IN_PROGRESS` means another call with the same key hasn't finished. Retry it with the same key. `5xx` responses are also safe to retry with the same key.",
         "security": [
           {
             "bearerAuth": []
@@ -5893,14 +6043,10 @@
                   "skip_if": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "opened",
-                        "viewed"
-                      ]
+                      "type": "string"
                     },
-                    "default": [],
-                    "description": "Extra conditions that skip the send. `opened`: the homeowner opened an earlier email (machine opens don't count). `viewed`: the homeowner viewed the presentation."
+                    "deprecated": true,
+                    "description": "Ignored. Still accepted, so callers that send it keep working."
                   },
                   "subject_variant": {
                     "type": "string",
@@ -5935,7 +6081,7 @@
                     },
                     "reason": {
                       "type": "string",
-                      "description": "Set when skipped: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send`, `reminder_disabled`, `opened`, or `viewed`. Set when failed: the error message."
+                      "description": "Set when skipped: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send`, or `reminder_disabled`. Repeating the `idempotency_key` of a send recorded before `skip_if` was ignored can return `opened` or `viewed`. Set when failed: the error message."
                     },
                     "presentation_id": {
                       "type": "string",
@@ -6396,6 +6542,16 @@
                     ],
                     "example": "intro",
                     "description": "The first screen the viewer showed on this visit. Optional. Omit the field when the client cannot determine it. Any value outside the enum is rejected with a 400."
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Per-tab ID generated by the viewer. Stored as the question event's `visitId` when `presentationId` is set. A malformed value is ignored."
+                  },
+                  "questionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The `questionId` the viewer sent on `user_question_asked`. Copied onto the `question.asked` or `question.escalated` payload. A malformed value is ignored."
                   }
                 }
               }
@@ -10561,7 +10717,7 @@
           "Notifications"
         ],
         "summary": "List event log",
-        "description": "Returns a keyset-paginated, filterable log of all events for the organization, ordered by `occurredAt` descending with `id` as the tiebreaker. Page forward by passing the previous response's `page.nextCursor` as `cursor`; poll for new activity with `recent=1`. Unknown query parameters (including the removed `offset`) are rejected with a `400`. `email.sent` entries include top-level `recipientEmail`, `skipReason`, and `variant` fields resolved from the delivery attempt; event payloads themselves carry identifiers only, never email addresses. `email.opened` entries include a top-level `machineOpen` flag: `true` when every open SendGrid reported for the delivery was automatic (for example, an Apple Mail Privacy Protection prefetch), so the UI can label them as `Email Opened (automatic)`. Entries older than 90 days stay in the log with `archivedAt` set and their payloads reduced to identifier and classification fields; question and answer text is removed at that point.\n\nWhen `aggregateId` is set to a presentation UUID, the response may include a derived `presentation.link_opened` entry synthesized from `firstViewedAt`. It rides along as an extra row rather than taking a page slot, so it never displaces a stored row and never becomes a `nextCursor`. Its `id` is `presentation.link_opened:{presentationId}` and its payload is `{ presentationId }`. Every presentation that has been opened at least once carries this line, including presentations opened before the derivation shipped.",
+        "description": "Returns a keyset-paginated, filterable log of all events for the organization, ordered by `occurredAt` descending with `id` as the tiebreaker. Page forward by passing the previous response's `page.nextCursor` as `cursor`; poll for new activity with `recent=1`. Unknown query parameters (including the removed `offset`) are rejected with a `400`. `email.sent` entries include top-level `recipientEmail`, `skipReason`, and `variant` fields resolved from the delivery attempt; event payloads themselves carry identifiers only, never email addresses. `email.opened` entries include a top-level `machineOpen` flag: `true` when every open SendGrid reported for the delivery was automatic (for example, an Apple Mail Privacy Protection prefetch), so the UI can label them as `Email Opened (automatic)`. The log leaves out `presentation.opened` entries for visits by link scanners, your own team, and Demand IQ staff. Unless you filter by `eventType`, it also leaves out background events other than `chat_dialogue.opened`, `selected_product.confirmed`, and `presentation.speak_to_a_human_clicked`. Entries older than 90 days stay in the log with `archivedAt` set and their payloads reduced to identifier and classification fields; question and answer text is removed at that point.\n\nWhen `aggregateId` is set to a presentation UUID, the response may include a derived `presentation.link_opened` entry synthesized from `firstViewedAt`. It rides along as an extra row rather than taking a page slot, so it never displaces a stored row and never becomes a `nextCursor`. Its `id` is `presentation.link_opened:{presentationId}` and its payload is `{ presentationId }`. Every presentation that has been opened at least once carries this line, including presentations opened before the derivation shipped.",
         "security": [
           {
             "sessionCookie": []
@@ -11325,7 +11481,7 @@
           "Presentations"
         ],
         "summary": "Record a presentation event",
-        "description": "Ingests interaction events from the presentation viewer (opens, arrivals through a tagged link, presses of the intro Start button, the first time slides are shown, slide views, narration playback, video slide playback, CTA clicks, last-slide arrivals, and per-session summaries). Authenticated via an HMAC token in the request body. Every slide exit is recorded: `slide_viewed` accepts an optional `skipped` flag for views under the 2-second skip threshold, and `slide_viewed_batch` submits up to 25 slide views in one request. Narration playback outcomes are always batched via `narration_played_batch` (up to 25 outcomes per request); each outcome reports whether narration actually started, whether it completed, and seconds played vs. seconds available. `last_slide_reached` is sent once per page load when the viewer arrives on the last slide. AI Presentations records `presentation.completed` only when that slide is the presentation's last slide and the presentation is ready. It records a completion for every visit, including reloads on the last slide. `session_summary` and `narration_session_summary` are cumulative, monotone, page-exit mirrors written to PostHog only. Each request costs 1 against the per-IP rate limit of 60 requests per minute, including `narration_played_batch` requests. Every view in a batch after the first costs 1 more. For `slide_viewed_batch`, that extra cost counts against the same per-IP limit. For `narration_played_batch`, it counts against a separate narration bucket. The limit returns `429` when exceeded. The `action_detection` and `action_execution` types, and untyped Q&A interaction bodies, are acknowledged with `200` for backward compatibility but are no longer stored.",
+        "description": "Ingests interaction events from the presentation viewer (opens, arrivals through a tagged link, presses of the intro Start button, the first time slides are shown, slide views, narration playback, video slide playback, CTA clicks, intro and loading screens, narration toggles, product confirms, Speak to a Human clicks, questions and chat opens, last-slide arrivals, and per-session summaries). Authenticated via an HMAC token in the request body. Every slide exit is recorded: `slide_viewed` accepts an optional `skipped` flag for views under the 2-second skip threshold, and `slide_viewed_batch` submits up to 25 slide views in one request. Narration playback outcomes are always batched via `narration_played_batch` (up to 25 outcomes per request); each outcome reports whether narration actually started, whether it completed, and seconds played vs. seconds available. `last_slide_reached` is sent once per page load when the viewer arrives on the last slide. AI Presentations records `presentation.completed` only when that slide is the presentation's last slide and the presentation is ready. It records a completion for every visit, including reloads on the last slide. `session_summary` and `narration_session_summary` are cumulative, monotone, page-exit mirrors written to PostHog only. Each request costs 1 against the per-IP rate limit of 60 requests per minute, including `narration_played_batch` requests. Every view in a batch after the first costs 1 more. For `slide_viewed_batch`, that extra cost counts against the same per-IP limit. For `narration_played_batch`, it counts against a separate narration bucket. The limit returns `429` when exceeded. The `action_detection` and `action_execution` types, and untyped Q&A interaction bodies, are acknowledged with `200` for backward compatibility but are no longer stored.",
         "parameters": [
           {
             "in": "path",
@@ -11352,6 +11508,11 @@
                     "type": "string",
                     "description": "HMAC authentication token"
                   },
+                  "visitId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Per-tab ID generated by the viewer. Optional on every type. AI Presentations stores it as the event's `visitId` and drops a malformed value without rejecting the request."
+                  },
                   "type": {
                     "type": "string",
                     "enum": [
@@ -11367,10 +11528,19 @@
                       "last_slide_reached",
                       "session_summary",
                       "narration_session_summary",
+                      "intro_viewed",
+                      "loading_screen_viewed",
+                      "selected_product_confirmed",
+                      "narration_turned_on",
+                      "narration_turned_off",
+                      "speak_to_a_human_clicked",
+                      "user_question_asked",
+                      "user_question_failed",
+                      "chat_dialogue_opened",
                       "action_detection",
                       "action_execution"
                     ],
-                    "description": "Event type. `presentation_link_clicked` is sent once per page load when the viewer page loads from a link carrying a `utm_source`, whatever screen comes first, and records a `presentation.link_clicked` event. `presentation_started` is sent when the viewer presses Start on the intro screen, and records a `presentation.started` event. `slides_shown` is sent once per visit, the first time the viewer shows slides. AI Presentations records the first time slides are shown to a homeowner as the presentation's start, once, and later visits never change it. Visits by Demand IQ staff, by signed-in members of your organization, in rep mode, or from presentations whose opened emails all went to Demand IQ staff or your organization's own users don't record a start. Visits from link scanners, such as Microsoft Safe Links, are ignored. `action_detection` and `action_execution` are deprecated: they are acknowledged but not stored. `video_played` is sent once per video slide whose video the viewer was offered, and records a `video.played` event."
+                    "description": "Event type. `presentation_link_clicked` is sent once per page load when the viewer page loads from a link carrying a `utm_source`, whatever screen comes first, and records a `presentation.link_clicked` event. `presentation_started` is sent when the viewer presses Start on the intro screen, and records a `presentation.started` event. `slides_shown` is sent once per visit, the first time the viewer shows slides. AI Presentations records the first time slides are shown to a homeowner as the presentation's start, once, and later visits never change it. Visits by Demand IQ staff, by signed-in members of your organization, in rep mode, or from presentations whose opened emails all went to Demand IQ staff or your organization's own users don't record a start. Visits from link scanners, such as Microsoft Safe Links, are ignored. `action_detection` and `action_execution` are deprecated: they are acknowledged but not stored. `video_played` is sent once per video slide whose video the viewer was offered, and records a `video.played` event. `intro_viewed`, `loading_screen_viewed`, `selected_product_confirmed`, `narration_turned_on`, `narration_turned_off`, `speak_to_a_human_clicked`, `user_question_asked`, `user_question_failed`, and `chat_dialogue_opened` record `intro.viewed`, `loading_screen.viewed`, `selected_product.confirmed`, `narration.turned_on`, `narration.turned_off`, `presentation.speak_to_a_human_clicked`, `user_question.asked`, `user_question.failed`, and `chat_dialogue.opened`."
                   },
                   "pointerCoarse": {
                     "type": "boolean",
@@ -11457,7 +11627,8 @@
                     "type": "string"
                   },
                   "ctaLabel": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The button's text. Applies to `cta_clicked` and `selected_product_confirmed`."
                   },
                   "ctaUrl": {
                     "type": "string",
@@ -11481,7 +11652,26 @@
                   "conversationId": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "UUID that persists for the lifetime of the viewer's tab. Applies to `session_summary` and `narration_session_summary`."
+                    "description": "UUID that persists for the lifetime of the viewer's tab. Applies to `session_summary`, `narration_session_summary`, and `user_question_asked`."
+                  },
+                  "questionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Required for `user_question_asked` and `user_question_failed`. Links a submitted question to its answer or failure."
+                  },
+                  "questionSource": {
+                    "type": "string",
+                    "enum": [
+                      "typed",
+                      "voice"
+                    ],
+                    "description": "Required for `user_question_asked`."
+                  },
+                  "httpStatus": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 599,
+                    "description": "Optional for `user_question_failed`. The HTTP status of the failed request."
                   },
                   "slidesViewed": {
                     "type": "integer",

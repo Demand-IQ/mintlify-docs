@@ -55,22 +55,21 @@ After ingest sends the first email, call `POST /api/presentations/send` to send 
 {
   "presentation_id": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
   "idempotency_key": "reminder-48213-1",
-  "skip_if": ["opened", "viewed"],
   "subject_variant": "reminder"
 }
 ```
 
 - Instead of `presentation_id`, you can send the `deck_id` and `source_event_id` you passed to ingest. Both fields are then required. A request that includes `presentation_id` together with `deck_id` or `source_event_id` returns `400`.
 - `idempotency_key` is required and must be 1 to 64 characters. Each key gets one delivery attempt and at most one email.
-- `skip_if` is optional and defaults to `[]`. `opened` skips the send if the homeowner opened an earlier email. Machine opens don't count. `viewed` skips the send if the homeowner viewed the presentation.
+- `skip_if` is deprecated and ignored. AI Presentations still accepts it, so existing callers keep working.
 - `subject_variant` must be `reminder`. Ingest sends the first email, so `initial` returns `400`.
 
-The suppression, parked, failed, first-send, and reminder switch checks always run, whatever `skip_if` contains. AI Presentations reads the deck's reminder switch at send time. If reminders are off for the deck, or the deck has no saved email settings, the reminder is skipped with the reason `reminder_disabled`. Turning the switch off therefore cancels reminders that are already scheduled.
+A reminder goes to every homeowner who got the first email, whether or not they opened it or viewed the presentation. Only the suppression, parked, failed, first-send, and reminder switch checks can skip it. AI Presentations reads the deck's reminder switch at send time. If reminders are off for the deck, or the deck has no saved email settings, the reminder is skipped with the reason `reminder_disabled`. Turning the switch off therefore cancels reminders that are already scheduled.
 
 | Status | Meaning | Retry? |
 | --- | --- | --- |
 | `200` | `send_status: "sent"`, with `presentation_id` and `delivery_id` | No |
-| `200` | `send_status: "skipped"`, with `reason`: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send`, `reminder_disabled`, `opened`, or `viewed` | No. A skip is a correct outcome. |
+| `200` | `send_status: "skipped"`, with `reason`: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send`, or `reminder_disabled` | No. A skip is a correct outcome. |
 | `200` | `send_status: "failed"`, with `reason` | No. A retry returns the same result. |
 | `400` | Malformed request body | No. Fix the request. |
 | `401` | Credential rejected | No. Fix the credential. |
@@ -126,9 +125,9 @@ In the deck editor, the subject field starts empty and shows the default as its 
 
 ### Reminder subject line
 
-Reminders are off by default. To turn them on for a deck, switch on **Send a reminder if the first email isn't opened** in the **Reminder email** section of the **Email** tab, or set `reminderEnabled` to `true` through the API. The switch applies to every presentation sent from the deck. While the switch is off, the **Send after** and **Reminder subject line** fields are disabled.
+Reminders are off by default. To turn them on for a deck, switch on **Send a reminder after the first email** in the **Reminder email** section of the **Email** tab, or set `reminderEnabled` to `true` through the API. The switch applies to every presentation sent from the deck. While the switch is off, the **Send after** and **Reminder subject line** fields are disabled.
 
-Use **Send after** to choose how many days AI Presentations waits for the homeowner to open the first email before it sends the reminder. Pick a whole number of days from 1 to 7. The default is 2 days. Through the API, set `reminderDelayDays`. The delay applies to first emails sent after you save. Reminders already scheduled keep the delay that was set when their first email went out. Changing the delay doesn't create a new email template version.
+Use **Send after** to choose how many days after the first email AI Presentations sends the reminder. The reminder goes out whether or not the homeowner opened the first email. Pick a whole number of days from 1 to 7. The default is 2 days. Through the API, set `reminderDelayDays`. The delay applies to first emails sent after you save. Reminders already scheduled keep the delay that was set when their first email went out. Changing the delay doesn't create a new email template version.
 
 A reminder is the same email with a different subject line. When a deck has no reminder subject, AI Presentations uses `Reminder: ` followed by the first email's subject at send time. For example, a deck with the subject `Your solar quote, {{homeowner.first_name}}` sends the reminder `Reminder: Your solar quote, Dana`. When the deck has no first-email subject either, AI Presentations uses the default subject:
 

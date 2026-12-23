@@ -58,13 +58,29 @@ AI Presentations emits these events:
 | `email.unsubscribed` | The homeowner unsubscribed from your emails |
 </Accordion>
 
+<Accordion title="Viewer interaction events">
+| Event type | Fired when |
+| --- | --- |
+| `user_question.asked` | A viewer submits a question, before it is answered. Carries no question text |
+| `user_question.failed` | A submitted question failed before the viewer received an answer |
+| `chat_dialogue.opened` | A viewer opens the chat. Not sent when the chat opens by itself |
+| `intro.viewed` | The intro screen is shown. At most once per page load |
+| `loading_screen.viewed` | The loading screen is shown while the presentation is prepared. At most once per page load |
+| `selected_product.confirmed` | A viewer confirms their selected product from a **Confirm Selection** call to action |
+| `narration.turned_on` | A viewer turns narration on |
+| `narration.turned_off` | A viewer turns narration off |
+| `presentation.speak_to_a_human_clicked` | A viewer clicks the button to call your company. It doesn't mean the call connected |
+
+See [Viewer interaction events](#viewer-interaction-events) for their payloads and how to subscribe.
+</Accordion>
+
 Each event includes the `presentationId` and relevant context. For example, `slide.viewed` includes the slide ID and how long the viewer spent on it. On `slide.viewed`, `narration.played`, and `video.played`, `slideId` is the presentation's own slide ID, the same ID `presentation.completed` carries. Older events may carry the template's slide ID instead. AI Presentations records one `slide.viewed` event per slide visit, including fast flips. There is no separate skip event. A view under 2 seconds carries `skipped: true`, so you can measure which slides viewers skip and filter skips out of dwell-time metrics. If the viewer hides the tab mid-visit, AI Presentations records the time so far and then updates the same event with the full duration when the viewer leaves the slide. `narration.played` is a companion to `slide.viewed` for narrated slides: `narrationStarted` is `true` only when `play()` actually resolved (so autoplay-policy failures do not count as a start), `narrationCompleted` is `true` when audio played to the end, and `secondsPlayed` credits only the remaining clip duration on resumed or retried attempts so the total never exceeds `secondsAvailable`. `secondsAvailable` is `null` when the audio duration was never known (for example, playback failed before metadata loaded). `video.played` reports `videoStarted`, `completed`, `secondsWatched`, and `videoDurationSeconds`, which is `null` when the player never loaded far enough to know the video's length. Its `outcome` is `ended` when the video finished, `left` when the viewer moved on or left the page, or `failed` when the video couldn't load. Both `email.sent` and `email.opened` include the delivery attempt ID (`deliveryId`) so you can correlate opens back to a specific send.
 
 `narration.played` is high-volume — one row per narrated slide exit. If your activity feed doesn't need it, pass `excludeEventTypes=narration.played` on `GET /api/notifications/events` to hide it without allowlisting every other type.
 
 Event payloads carry identifiers, never contact details. No event payload includes a homeowner's email address, phone number, or name. The one exception is `question.asked` / `question.escalated`, whose payloads include the question and answer text for 90 days (see [Event retention](#event-retention)). When you query the event log, `email.sent` entries include top-level `recipientEmail`, `skipReason`, and `variant` fields alongside the payload so you can still see who received each send, why a send was skipped, and whether it was a reminder.
 
-The four email failure events (`email.bounced`, `email.dropped`, `email.complained`, `email.unsubscribed`) carry the `presentationId`, the delivery attempt ID (`deliveryId`), and SendGrid's message and event identifiers (`sgMessageId`, `sgEventId`). `email.bounced` adds a `bounceType` (`bounce` or `blocked`) and SendGrid's bounce `classification`; `email.dropped` adds SendGrid's drop `reason` (for example `Bounced Address` or `Unsubscribed Address`). These payloads never include the recipient's email address. Email notifications for these events resolve the affected recipient for you at send time.
+The four email failure events (`email.bounced`, `email.dropped`, `email.complained`, `email.unsubscribed`) carry the `presentationId`, the delivery attempt ID (`deliveryId`), and SendGrid's message and event identifiers (`sgMessageId`, `sgEventId`). `email.bounced` adds a `bounceType` (`bounce` or `blocked`) and SendGrid's bounce `classification`; `email.dropped` adds SendGrid's drop `reason` (for example `Bounced Address` or `Unsubscribed Address`). `email.unsubscribed` adds an optional `unsubscribeType`: `all` when the homeowner unsubscribed from all email, or `group` when they left one email group. These payloads never include the recipient's email address. Email notifications for these events resolve the affected recipient for you at send time.
 
 `question.escalated` carries the same payload shape as `question.asked` plus an `escalationReason` field: `no_answer` when the AI deflected to a human callback, or `low_confidence` when the AI answered but flagged the answer as uncertain. Any given question emits exactly one of `question.asked` or `question.escalated`, so a single question never triggers two notifications.
 
@@ -89,6 +105,8 @@ Both fields are populated by the viewer's browser, so each can legitimately be a
 
 These fields ship as payload version 3. The webhook envelope's `event_version` is `3` for events that carry them, `2` for entries that carry only the deck and slide identity fields, and `1` for older entries. The change is additive: version 1 and version 2 payloads are unchanged, and existing consumers keep working without modification. Both fields survive the 90-day archive alongside the other classification fields.
 
+Both events can also carry an optional `questionId`. It matches the [`user_question.asked`](#viewer-interaction-events) event for the same question, so you can link a submitted question to its answer.
+
 ### Email delivery events
 
 These events fire when AI Presentations emails a homeowner. Sender, reply-to, subject lines, preview text, images, tokens, follow-up sends, and copy performance are covered in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails).
@@ -99,7 +117,7 @@ AI Presentations also records every delivery outcome SendGrid reports, including
 
 ### Opened presentations
 
-`presentation.opened` fires every time the viewer page loads a presentation, including reloads, new tabs, and visits by your team. Webhook and console subscriptions receive every open.
+`presentation.opened` fires every time the viewer page loads a presentation, including reloads, new tabs, and visits by your team. Webhook and console subscriptions receive every open. The activity feeds don't: `GET /api/activity` and `GET /api/notifications/events` leave out opens by link scanners, your own team, and Demand IQ staff.
 
 The **Presentation Opened** email is sent once per presentation, on the first open by a homeowner. Visits by Demand IQ staff, by signed-in members of your organization, and in rep mode don't count. Visits to a presentation whose opened emails all went to Demand IQ staff or your organization's own users don't count either. Neither do link scanners and bots, such as Microsoft Safe Links or a messaging app building a link preview. The event for the open that sent the email carries `firstHomeownerOpen: true` in its payload. Other opens omit the field.
 
@@ -111,6 +129,20 @@ Each `presentation.opened` payload also carries `visitorKind`, so you can leave 
 | `sales` | A signed-in member of your organization, a visit in rep mode, or a visit to a presentation whose opened emails all went to your organization's own users |
 | `internal` | Demand IQ staff, or a visit to a presentation whose opened emails all went to Demand IQ staff |
 | `scanner` | A link scanner or bot |
+
+### Viewer interaction events
+
+These events record what a viewer does inside a presentation. They are background events, like `short_link.clicked`. A subscription receives one only when its event type names it, and a `*` subscription never does. AI Presentations doesn't send email notifications for them.
+
+`chat_dialogue.opened`, `selected_product.confirmed`, and `presentation.speak_to_a_human_clicked` appear in `GET /api/activity` and `GET /api/notifications/events`, because your reps act on them. The other viewer interaction events appear in `GET /api/notifications/events` only when you pass their `eventType`.
+
+- `user_question.asked` carries `presentationId`, `questionId`, `questionSource` (`typed` or `voice`), and an optional `conversationId`. The answer follows as `question.asked` or `question.escalated` with the same `questionId`.
+- `user_question.failed` carries `presentationId`, `questionId`, and an optional `httpStatus` of the failed request.
+- `chat_dialogue.opened` carries `presentationId`.
+- `intro.viewed`, `loading_screen.viewed`, `narration.turned_on`, `narration.turned_off`, and `presentation.speak_to_a_human_clicked` carry `presentationId` and `deckId`. `deckId` is `null` when the template has been deleted.
+- `selected_product.confirmed` carries `presentationId`, `deckId`, and an optional `ctaLabel` with the button's text.
+
+Every viewer interaction event carries `viewerKind` when the viewer was signed in: `staff` for Demand IQ and `admin` for your own team. A homeowner's events omit it.
 
 ### Started presentations
 
@@ -235,20 +267,24 @@ AI Presentations keeps a log of all events for your organization. You can query 
 
 For `email.sent` events, each entry includes top-level `recipientEmail`, `skipReason`, and `variant` fields. AI Presentations resolves all three from the delivery attempt referenced by the payload's `deliveryId`; the stored payload itself never contains the address. `skipReason` is `no_email` when the homeowner had no email address, `suppressed` when a recipient previously bounced, reported spam, or unsubscribed, and `null` for sends that were not skipped. The activity log shows a suppressed skip as "Email Not Sent · previously bounced or unsubscribed".
 
-`variant` is `initial` for the first presentation email and `reminder` for the follow-up sent to a homeowner who never opened it. Entries written before reminders existed return `initial`, or `null` when no delivery attempt matches. The presentation activity log labels reminder entries by status and skip reason:
+`variant` is `initial` for the first presentation email and `reminder` for the follow-up sent after it. Entries written before reminders existed return `initial`, or `null` when no delivery attempt matches. The presentation activity log labels reminder entries by status and skip reason:
 
 | Reminder outcome | `skipReason` | Label | Detail |
 | --- | --- | --- | --- |
 | Sent | `null` | Reminder Sent | Recipient |
 | Failed | `null` | Reminder Failed | Recipient |
-| Skipped | `opened` | Reminder Not Needed | already opened the email |
-| Skipped | `viewed` | Reminder Not Needed | already viewed the presentation |
+| Skipped | `opened` | Reminder Not Needed | already opened the email (older reminders only) |
+| Skipped | `viewed` | Reminder Not Needed | already viewed the presentation (older reminders only) |
 | Skipped | `suppressed` | Reminder Not Sent | previously bounced or unsubscribed |
 | Skipped | `no_initial_send` | Reminder Not Sent | the first email was never sent |
 | Skipped | `presentation_parked` or `presentation_failed` | Reminder Not Sent | the presentation isn't ready |
 | Skipped | `reminder_disabled` | Reminder Not Sent | reminders are off for this template |
 
+AI Presentations no longer skips a reminder because the homeowner opened the first email or viewed the presentation. Only reminders skipped before that change show `opened` or `viewed`.
+
 A reminder doesn't change a presentation's delivery `sentAt`. `sentAt` stays the earliest accepted send across all attempts.
+
+Each entry also carries `visitId` and `deckSlideId`. `visitId` identifies the viewer's browser tab, so you can group the events of one visit. It is set on events the viewer records, such as opens, starts, slide views, narration, video, CTA clicks, completions, and questions. `deckSlideId` is the template slide on screen when the event happened, and is the same across every presentation built from the template. It is set on slide views, narration, video, CTA clicks, completions, and question events. Both are `null` on link clicks, email events, server-side events, and older entries.
 
 For `email.opened` events, each entry includes a top-level `machineOpen` boolean. It is `true` when every open SendGrid reported for the delivery attempt was automatic (for example, an Apple Mail Privacy Protection prefetch of the tracking pixel) and `false` when at least one human open has been recorded. Render machine opens as "Email Opened (automatic)" to keep them separate from real reads.
 
