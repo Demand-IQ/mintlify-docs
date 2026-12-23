@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Sales CoPilot API",
-    "version": "1.24.0",
+    "version": "1.25.0",
     "description": "REST API for Sales CoPilot — an AI-powered presentation platform with narrated slides, live Q&A, and deck management.\n\n**Authentication**: Most endpoints require a session cookie obtained from `POST /api/auth/login`. Presentation playback endpoints (`/api/qa`, `/api/narration/*`) also accept a `presentationId` for unauthenticated viewer access.",
     "contact": {
       "name": "Demand IQ",
@@ -63,6 +63,10 @@
     {
       "name": "Engagement",
       "description": "Presentation engagement analytics"
+    },
+    {
+      "name": "Webhook Events",
+      "description": "Events sent as a JSON `POST` to the URL of each webhook subscription that matches.\n\n**Delivery**: answer with a `2xx` within 10 seconds. A timeout, connection failure, `429` or `5xx` is retried a limited number of times; any other status is final. An event can arrive more than once or out of order, so ignore an `event_id` you have already handled and order by `occurred_at`.\n\n**Signature**: creating a subscription does not set up signing; contact Demand IQ to turn it on. Signed requests carry `X-Webhook-Signature: t=<unix seconds>,v1=<hex digest>`, where the digest is the HMAC-SHA256 of `<t>.<raw request body>` with your signing secret.\n\n**Versions**: ignore payload fields you do not recognize. New optional fields can be added without a new `event_version`.\n\n**Personal information**: payloads carry IDs, not names, email addresses or phone numbers. The exception is the question and answer text on `question.asked` and `question.escalated`."
     },
     {
       "name": "Utility",
@@ -195,6 +199,10 @@
             "type": "string",
             "nullable": true
           },
+          "replacesSlides": {
+            "type": "boolean",
+            "description": "True when the import replaces the slides of a deck that already has them"
+          },
           "progress": {
             "type": "object",
             "nullable": true,
@@ -245,6 +253,7 @@
           "jobId",
           "status",
           "originalFilename",
+          "replacesSlides",
           "progress",
           "failure"
         ]
@@ -1206,7 +1215,7 @@
           },
           "opened": {
             "$ref": "#/components/schemas/EngagementRateMetric",
-            "description": "From deck_presentations.first_viewed_at (the viewer page loading), not the delivered/email-open signal. rate.denominator is presentations CREATED in the window."
+            "description": "From deck_presentations.first_viewed_at (the first homeowner open), not the delivered/email-open signal. rate.denominator is presentations CREATED in the window."
           },
           "avgConsumption": {
             "$ref": "#/components/schemas/EngagementRateMetric",
@@ -2010,6 +2019,2446 @@
           "counts",
           "unansweredRate",
           "weeks"
+        ]
+      },
+      "WebhookEventPresentationOpened": {
+        "type": "object",
+        "description": "The viewer page loads a ready presentation. Fires on every open, including reloads and visits by your own team; use `visitorKind` to leave those out.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "presentation.opened"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              },
+              "deviceClass": {
+                "type": "string",
+                "enum": [
+                  "mobile",
+                  "tablet",
+                  "desktop"
+                ],
+                "description": "The kind of device; absent when unknown"
+              },
+              "introShown": {
+                "type": "boolean",
+                "description": "Whether this visit opened on the intro screen"
+              },
+              "openSource": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$",
+                "description": "The link's `utm_source`"
+              },
+              "firstHomeownerOpen": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ],
+                "description": "Present, and `true`, only on the first open by a homeowner"
+              },
+              "visitorKind": {
+                "type": "string",
+                "enum": [
+                  "homeowner",
+                  "sales",
+                  "internal",
+                  "scanner"
+                ],
+                "description": "Who the visit is attributed to: `homeowner`, `sales` (your own team), `internal` (Demand IQ) or `scanner` (a link scanner or bot)"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventShortLinkClicked": {
+        "type": "object",
+        "description": "Someone follows the presentation's short link. Repeat clicks from the same device within a minute count once. Clicks by your own team look the same as homeowner clicks.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "short_link.clicked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "slug": {
+                "type": "string",
+                "description": "The short link's code"
+              },
+              "openSource": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$",
+                "description": "The link's `utm_source`"
+              },
+              "deviceClass": {
+                "type": "string",
+                "enum": [
+                  "mobile",
+                  "tablet",
+                  "desktop"
+                ],
+                "description": "The kind of device; absent when unknown"
+              },
+              "bot": {
+                "type": "boolean",
+                "description": "Whether the click came from a known bot or link scanner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "slug",
+              "bot"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventPresentationLinkClicked": {
+        "type": "object",
+        "description": "The viewer page loads from a link carrying a `utm_source`, such as the link in a presentation email, whatever screen comes first.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "presentation.link_clicked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "openSource": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,40}$",
+                "description": "The link's `utm_source`"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              },
+              "visitorKind": {
+                "type": "string",
+                "enum": [
+                  "homeowner",
+                  "sales",
+                  "internal",
+                  "scanner"
+                ],
+                "description": "Who the visit is attributed to: `homeowner`, `sales` (your own team), `internal` (Demand IQ) or `scanner` (a link scanner or bot)"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId",
+              "openSource",
+              "visitorKind"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventPresentationStarted": {
+        "type": "object",
+        "description": "The homeowner presses start on the intro screen, or starts a presentation from a generic deck link. A visit shown no intro never emits it.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "presentation.started"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventPresentationCompleted": {
+        "type": "object",
+        "description": "The viewer reaches the last slide, even by skipping ahead. Fires on every visit that gets there, so count distinct `presentationId` values for a completion rate.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "presentation.completed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "slideId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The slide's ID within this presentation. It cannot be compared across presentations"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId",
+              "slideId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventSlideViewed": {
+        "type": "object",
+        "description": "The viewer leaves a slide or hides the tab while on it. One event per slide visit. If the tab was hidden first, `durationMs` can be the time up to then; the longer final time is saved in the event log but not sent again.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "slide.viewed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "slideId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The slide's ID within this presentation. It cannot be compared across presentations"
+              },
+              "slideIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The slide's position, starting at 0"
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Time spent on the slide, in milliseconds"
+              },
+              "skipped": {
+                "type": "boolean",
+                "description": "Whether the viewer left too quickly to count as a real view"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "slideId",
+              "slideIndex"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventNarrationPlayed": {
+        "type": "object",
+        "description": "The outcome of a slide's narration is known: it finished, or the viewer moved on or left. High volume: up to one per narrated slide visit.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "narration.played"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "slideId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The slide's ID within this presentation. It cannot be compared across presentations"
+              },
+              "slideIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The slide's position, starting at 0"
+              },
+              "narrationStarted": {
+                "type": "boolean",
+                "description": "Whether any narration played"
+              },
+              "narrationCompleted": {
+                "type": "boolean",
+                "description": "Whether the narration played to the end"
+              },
+              "secondsPlayed": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Seconds of narration played"
+              },
+              "secondsAvailable": {
+                "nullable": true,
+                "type": "number",
+                "minimum": 0,
+                "description": "Length of the narration in seconds; null when it is unknown"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "slideId",
+              "slideIndex",
+              "narrationStarted",
+              "narrationCompleted",
+              "secondsPlayed",
+              "secondsAvailable"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventVideoPlayed": {
+        "type": "object",
+        "description": "The viewer was offered the video on a video slide and its outcome is known, whether or not they pressed play.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "video.played"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "slideId": {
+                "type": "string",
+                "description": "The slide's ID within this presentation. It cannot be compared across presentations"
+              },
+              "slideIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The slide's position, starting at 0"
+              },
+              "videoStarted": {
+                "type": "boolean",
+                "description": "Whether the video started playing"
+              },
+              "completed": {
+                "type": "boolean",
+                "description": "Whether the video played to the end"
+              },
+              "secondsWatched": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Seconds of video watched"
+              },
+              "videoDurationSeconds": {
+                "nullable": true,
+                "type": "number",
+                "minimum": 0,
+                "description": "Length of the video in seconds; null when the player never loaded it"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "ended",
+                  "left",
+                  "failed"
+                ],
+                "description": "`ended` (played to the end), `left` (the viewer moved on) or `failed` (the video could not play)"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "slideId",
+              "slideIndex",
+              "videoStarted",
+              "completed",
+              "secondsWatched",
+              "videoDurationSeconds",
+              "outcome"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventCtaClicked": {
+        "type": "object",
+        "description": "The viewer clicks the presentation's call-to-action button.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "cta.clicked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "ctaType": {
+                "type": "string",
+                "description": "What the button does, such as `product_confirm` or `external_link`"
+              },
+              "ctaLabel": {
+                "type": "string",
+                "description": "The button's text"
+              },
+              "ctaUrl": {
+                "type": "string",
+                "description": "Where the button leads. Only for an `external_link` button"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "ctaType"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventContractSigned": {
+        "type": "object",
+        "description": "The homeowner signs the contract.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "contract.signed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "signedDocumentId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The signed document"
+              }
+            },
+            "required": [
+              "presentationId",
+              "signedDocumentId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventQuestionAsked": {
+        "type": "object",
+        "description": "The assistant answers a question. A question the assistant could not answer, or answered with low confidence, sends `question.escalated` instead, never both.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "question.asked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              3
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "description": "The presentation the question was asked in. For a question asked in the deck editor or a preview, the deck's ID"
+              },
+              "slideId": {
+                "type": "string",
+                "description": "The slide's ID within this presentation. It cannot be compared across presentations"
+              },
+              "answerSource": {
+                "type": "string",
+                "description": "How the answer was produced, such as `faq_exact`, `faq_semantic`, `generated` or `fallback`"
+              },
+              "question": {
+                "type": "string",
+                "description": "The question text. It can contain personal information the homeowner typed or said"
+              },
+              "answer": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "The answer text, cut at 2,000 characters"
+              },
+              "answerConfidence": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "description": "How confident the assistant was in its answer"
+              },
+              "answerContentSource": {
+                "type": "string",
+                "enum": [
+                  "slide",
+                  "kb",
+                  "both",
+                  "unknown"
+                ],
+                "description": "What the answer drew on: the slide, the knowledge base (`kb`), both, or unknown"
+              },
+              "relatedSlideId": {
+                "type": "string",
+                "description": "The slide the answer pointed the viewer to"
+              },
+              "degradedReason": {
+                "type": "string",
+                "enum": [
+                  "no_client",
+                  "request_failed",
+                  "empty_response",
+                  "invalid_response"
+                ],
+                "description": "Set when the viewer got a standard reply because of a failure on our side, not a gap in your content"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              },
+              "deckId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "deckSlideId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck slide the question was asked on. The same across every presentation built from the deck"
+              },
+              "slideTitle": {
+                "type": "string",
+                "description": "The title of the slide the question was asked on"
+              },
+              "slideIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The slide's position, starting at 0"
+              },
+              "modality": {
+                "type": "string",
+                "enum": [
+                  "voice",
+                  "text"
+                ],
+                "description": "Whether the question was spoken or typed; absent when unknown"
+              },
+              "conversationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Groups questions asked from the same browser tab; absent when unknown"
+              },
+              "questionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Links a submitted question to its answer or failure"
+              }
+            },
+            "required": [
+              "presentationId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventQuestionEscalated": {
+        "type": "object",
+        "description": "The assistant could not answer a question, or answered with low confidence. Sent instead of `question.asked`, never alongside it.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "question.escalated"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              3
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "description": "The presentation the question was asked in. For a question asked in the deck editor or a preview, the deck's ID"
+              },
+              "slideId": {
+                "type": "string",
+                "description": "The slide's ID within this presentation. It cannot be compared across presentations"
+              },
+              "answerSource": {
+                "type": "string",
+                "description": "How the answer was produced, such as `faq_exact`, `faq_semantic`, `generated` or `fallback`"
+              },
+              "question": {
+                "type": "string",
+                "description": "The question text. It can contain personal information the homeowner typed or said"
+              },
+              "answer": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "The answer text, cut at 2,000 characters"
+              },
+              "answerConfidence": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "description": "How confident the assistant was in its answer"
+              },
+              "answerContentSource": {
+                "type": "string",
+                "enum": [
+                  "slide",
+                  "kb",
+                  "both",
+                  "unknown"
+                ],
+                "description": "What the answer drew on: the slide, the knowledge base (`kb`), both, or unknown"
+              },
+              "relatedSlideId": {
+                "type": "string",
+                "description": "The slide the answer pointed the viewer to"
+              },
+              "degradedReason": {
+                "type": "string",
+                "enum": [
+                  "no_client",
+                  "request_failed",
+                  "empty_response",
+                  "invalid_response"
+                ],
+                "description": "Set when the viewer got a standard reply because of a failure on our side, not a gap in your content"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              },
+              "deckId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "deckSlideId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck slide the question was asked on. The same across every presentation built from the deck"
+              },
+              "slideTitle": {
+                "type": "string",
+                "description": "The title of the slide the question was asked on"
+              },
+              "slideIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The slide's position, starting at 0"
+              },
+              "modality": {
+                "type": "string",
+                "enum": [
+                  "voice",
+                  "text"
+                ],
+                "description": "Whether the question was spoken or typed; absent when unknown"
+              },
+              "conversationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Groups questions asked from the same browser tab; absent when unknown"
+              },
+              "questionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Links a submitted question to its answer or failure"
+              },
+              "escalationReason": {
+                "type": "string",
+                "enum": [
+                  "no_answer",
+                  "low_confidence"
+                ],
+                "description": "`no_answer` or `low_confidence`"
+              }
+            },
+            "required": [
+              "presentationId",
+              "escalationReason"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventAppointmentBooked": {
+        "type": "object",
+        "description": "The homeowner books an appointment from the presentation.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "appointment.booked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "startTime": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the appointment starts"
+              },
+              "endTime": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the appointment ends"
+              },
+              "attendeeTZ": {
+                "type": "string",
+                "description": "The homeowner's time zone"
+              }
+            },
+            "required": [
+              "presentationId",
+              "startTime",
+              "endTime",
+              "attendeeTZ"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventPresentationBlocked": {
+        "type": "object",
+        "description": "A presentation has waited 24 hours for lead data its deck needs, or its deck was deleted while it waited. Sent once per presentation.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "presentation.blocked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "missingFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Names of the lead fields that never arrived, such as `roof_squares`. Never their values"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "missing_lead_data",
+                  "deck_deleted"
+                ],
+                "description": "`missing_lead_data` (the lead never supplied `missingFields`) or `deck_deleted`"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId",
+              "missingFields"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventPresentationGenerationFailed": {
+        "type": "object",
+        "description": "A presentation could not be generated because of a failure on our side. Sent at most once per presentation.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "presentation.generation_failed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "phase": {
+                "type": "string",
+                "description": "The step that failed"
+              },
+              "errorMessage": {
+                "type": "string",
+                "description": "The technical error message, for support"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId",
+              "phase",
+              "errorMessage"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventEmailSent": {
+        "type": "object",
+        "description": "A presentation email was sent, skipped or failed. Check `status`: the event name alone does not mean the email went out.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "email.sent"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              2
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deliveryId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The email send this event belongs to"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "sent",
+                  "skipped",
+                  "failed"
+                ],
+                "description": "`sent`, `skipped` (nothing was sent) or `failed`"
+              },
+              "manual": {
+                "type": "boolean",
+                "description": "Whether a person sent the email by hand"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deliveryId",
+              "status",
+              "manual"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventEmailOpened": {
+        "type": "object",
+        "description": "The first open of a presentation email is reported. Mail apps that load images automatically, such as Apple Mail, count as opens.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "email.opened"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deliveryId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The email send this event belongs to"
+              },
+              "sgMessageId": {
+                "type": "string",
+                "description": "The email provider's message ID"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deliveryId",
+              "sgMessageId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventEmailBounced": {
+        "type": "object",
+        "description": "The homeowner's mail server rejected or blocked the presentation email.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "email.bounced"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deliveryId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The email send this event belongs to"
+              },
+              "sgMessageId": {
+                "type": "string",
+                "description": "The email provider's message ID"
+              },
+              "sgEventId": {
+                "type": "string",
+                "description": "The email provider's event ID"
+              },
+              "bounceType": {
+                "nullable": true,
+                "type": "string",
+                "enum": [
+                  "bounce",
+                  "blocked"
+                ],
+                "description": "`bounce` (rejected) or `blocked`; null or absent when not reported"
+              },
+              "classification": {
+                "nullable": true,
+                "type": "string",
+                "description": "The email provider's category for the bounce; null or absent when not reported"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deliveryId",
+              "sgMessageId",
+              "sgEventId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventEmailDropped": {
+        "type": "object",
+        "description": "The email provider refused to send the email, for example because the address bounced before or unsubscribed.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "email.dropped"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deliveryId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The email send this event belongs to"
+              },
+              "sgMessageId": {
+                "type": "string",
+                "description": "The email provider's message ID"
+              },
+              "sgEventId": {
+                "type": "string",
+                "description": "The email provider's event ID"
+              },
+              "reason": {
+                "nullable": true,
+                "type": "string",
+                "description": "Why the provider refused to send, such as `Bounced Address` or `Unsubscribed Address`; null or absent when not reported"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deliveryId",
+              "sgMessageId",
+              "sgEventId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventEmailComplained": {
+        "type": "object",
+        "description": "The homeowner marked the presentation email as spam.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "email.complained"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deliveryId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The email send this event belongs to"
+              },
+              "sgMessageId": {
+                "type": "string",
+                "description": "The email provider's message ID"
+              },
+              "sgEventId": {
+                "type": "string",
+                "description": "The email provider's event ID"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deliveryId",
+              "sgMessageId",
+              "sgEventId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventEmailUnsubscribed": {
+        "type": "object",
+        "description": "The homeowner unsubscribed from presentation emails.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "email.unsubscribed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deliveryId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The email send this event belongs to"
+              },
+              "sgMessageId": {
+                "type": "string",
+                "description": "The email provider's message ID"
+              },
+              "sgEventId": {
+                "type": "string",
+                "description": "The email provider's event ID"
+              },
+              "unsubscribeType": {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "group"
+                ],
+                "description": "Whether the homeowner left all email or one email group"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deliveryId",
+              "sgMessageId",
+              "sgEventId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventUserQuestionAsked": {
+        "type": "object",
+        "description": "The viewer submits a question, before it is answered. The answer follows as `question.asked` or `question.escalated` with the same `questionId`. Carries no question text.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "user_question.asked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "questionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Links a submitted question to its answer or failure"
+              },
+              "questionSource": {
+                "type": "string",
+                "enum": [
+                  "typed",
+                  "voice"
+                ],
+                "description": "Whether the question was typed or spoken"
+              },
+              "conversationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Groups questions asked from the same browser tab; absent when unknown"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "questionId",
+              "questionSource"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventUserQuestionFailed": {
+        "type": "object",
+        "description": "A submitted question failed before the viewer received an answer. `questionId` matches the `user_question.asked` event.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "user_question.failed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "questionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Links a submitted question to its answer or failure"
+              },
+              "httpStatus": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 599,
+                "description": "The HTTP status of the failed request; absent when there was no response"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "questionId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventChatDialogueOpened": {
+        "type": "object",
+        "description": "The viewer opens the chat. Not sent when the chat opens by itself.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "chat_dialogue.opened"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventIntroViewed": {
+        "type": "object",
+        "description": "The intro screen is shown. At most once per page load.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "intro.viewed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventLoadingScreenViewed": {
+        "type": "object",
+        "description": "The loading screen is shown while the presentation is prepared. At most once per page load.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "loading_screen.viewed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventSelectedProductConfirmed": {
+        "type": "object",
+        "description": "The viewer confirms their selected product from a \"Confirm Selection\" call to action.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "selected_product.confirmed"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              },
+              "ctaLabel": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The button's text"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventNarrationTurnedOn": {
+        "type": "object",
+        "description": "The viewer turns narration on.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "narration.turned_on"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventNarrationTurnedOff": {
+        "type": "object",
+        "description": "The viewer turns narration off.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "narration.turned_off"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
+        ]
+      },
+      "WebhookEventPresentationSpeakToAHumanClicked": {
+        "type": "object",
+        "description": "The viewer clicks the button to call your company. It does not mean the call connected.",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique to the event and the same on every retry. Use it to ignore repeats"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "presentation.speak_to_a_human_clicked"
+            ]
+          },
+          "event_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this event's payload. It goes up when the payload changes"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Your company"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "presentationId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The presentation the event is about"
+              },
+              "deckId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "description": "The deck the presentation was built from; null or absent when the deck was deleted"
+              },
+              "viewerKind": {
+                "type": "string",
+                "enum": [
+                  "staff",
+                  "admin"
+                ],
+                "description": "Set when the viewer was signed in: `staff` is Demand IQ, `admin` is your own team. Absent for a homeowner"
+              }
+            },
+            "required": [
+              "presentationId",
+              "deckId"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "event_version",
+          "organization_id",
+          "occurred_at",
+          "payload"
         ]
       }
     }
@@ -2916,6 +5365,13 @@
                     "type": "string",
                     "nullable": true,
                     "description": "YouTube link; only on 'video' slides. Null or empty clears it"
+                  },
+                  "textWarningDismissed": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ],
+                    "description": "Keeps a slide flagged as too small to read on a phone. Lasts until the slide's image changes; 409 when the slide is not flagged"
                   }
                 }
               }
@@ -2960,6 +5416,16 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -3998,7 +6464,7 @@
           "Decks"
         ],
         "summary": "Start a PowerPoint import",
-        "description": "Creates the placeholder deck and returns a presigned URL. `PUT` the .pptx to `uploadUrl`, then call `POST /api/decks/import/{importId}/start`. Pass `deckId` to choose another file for a deck whose import failed.",
+        "description": "Creates the placeholder deck and returns a presigned URL. `PUT` the .pptx to `uploadUrl`, then call `POST /api/decks/import/{importId}/start`. Pass `deckId` to choose another file for a deck whose import failed. Pass `deckId` with `replaceSlides` to replace every slide of an existing deck when the import succeeds; `name` is then not needed and the deck keeps its name and settings.",
         "security": [
           {
             "sessionCookie": []
@@ -4028,10 +6494,12 @@
                   "deckId": {
                     "type": "string",
                     "format": "uuid"
+                  },
+                  "replaceSlides": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "name",
                   "fileName",
                   "sizeBytes"
                 ]
@@ -4118,6 +6586,107 @@
                       "type": "string",
                       "enum": [
                         "IMPORT_NOT_REPLACEABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/decks/import/{importId}": {
+      "delete": {
+        "tags": [
+          "Decks"
+        ],
+        "summary": "Cancel a slide replacement that failed or never started",
+        "description": "Removes the import and its uploaded file. The deck and its slides are untouched. Only for an import started with `replaceSlides`.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "importId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "UUID of the import"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Import cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The import is queued or running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "IMPORT_NOT_CANCELLABLE"
                       ]
                     }
                   },
@@ -4857,7 +7426,7 @@
           "Presentations"
         ],
         "summary": "Send a later touch for an ingested presentation",
-        "description": "Sends a reminder for an existing presentation, named by `presentation_id` or by the `(deck_id, source_event_id)` `POST /api/decks/{deckId}/ingest` created it from. Called by Core's follow-up service with a Core service token; a tenant credential only reaches its own company's presentations.\n\nEvery decided outcome is a `200` — `sent`, `skipped` with a `reason`, or `failed` — and is recorded as one delivery attempt per `idempotency_key`. A repeated key returns the original result without sending again. The safety checks (suppressed address, parked or failed presentation, no first email sent) always run; `skip_if` only adds conditions.\n\n`409 SEND_IN_PROGRESS` means another call with the same key has not finished; retry it. `5xx` is retryable.",
+        "description": "Sends a reminder for an existing presentation, named by `presentation_id` or by the `(deck_id, source_event_id)` `POST /api/decks/{deckId}/ingest` created it from. Called by Core's follow-up service with a Core service token; a tenant credential only reaches its own company's presentations.\n\nEvery decided outcome is a `200` — `sent`, `skipped` with a `reason`, or `failed` — and is recorded as one delivery attempt per `idempotency_key`. A repeated key returns the original result without sending again. The safety checks (suppressed address, parked or failed presentation, reminders turned off for the deck, no first email sent) always run. A reminder is not held back because the homeowner opened the first email or viewed the presentation.\n\n`409 SEND_IN_PROGRESS` means another call with the same key has not finished; retry it. `5xx` is retryable.",
         "security": [
           {
             "bearerAuth": []
@@ -4901,14 +7470,10 @@
                   "skip_if": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "enum": [
-                        "opened",
-                        "viewed"
-                      ]
+                      "type": "string"
                     },
-                    "default": [],
-                    "description": "`opened`: a human (non-machine) open of an earlier email. `viewed`: the presentation was viewed."
+                    "deprecated": true,
+                    "description": "Ignored. Accepted so callers that still send it keep working."
                   },
                   "subject_variant": {
                     "type": "string",
@@ -4942,7 +7507,7 @@
                     },
                     "reason": {
                       "type": "string",
-                      "description": "Set when skipped: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send`, `reminder_disabled`, `opened` or `viewed`. Set when failed: the error message."
+                      "description": "Set when skipped: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send` or `reminder_disabled`. A send recorded before skip conditions were removed can replay `opened` or `viewed`. Set when failed: the error message."
                     },
                     "presentation_id": {
                       "type": "string",
@@ -7037,6 +9602,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "name": {
+                          "type": "string",
+                          "description": "What the test changes and the day it started in the company’s time zone, e.g. `Subject line test Dec 11`. Set when the test starts and never changed"
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -7568,6 +10137,1388 @@
                 }
               }
             }
+          }
+        }
+      }
+    }
+  },
+  "x-webhooks": {
+    "presentation.opened": {
+      "post": {
+        "operationId": "WebhookEventPresentationOpened",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation opened",
+        "description": "The viewer page loads a ready presentation. Fires on every open, including reloads and visits by your own team; use `visitorKind` to leave those out.\n\nSubscribe to `presentation.opened`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventPresentationOpened"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "short_link.clicked": {
+      "post": {
+        "operationId": "WebhookEventShortLinkClicked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Short link clicked",
+        "description": "Someone follows the presentation's short link. Repeat clicks from the same device within a minute count once. Clicks by your own team look the same as homeowner clicks.\n\nSubscribe to `short_link.clicked` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventShortLinkClicked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "presentation.link_clicked": {
+      "post": {
+        "operationId": "WebhookEventPresentationLinkClicked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Tagged link clicked",
+        "description": "The viewer page loads from a link carrying a `utm_source`, such as the link in a presentation email, whatever screen comes first.\n\nSubscribe to `presentation.link_clicked` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventPresentationLinkClicked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "presentation.started": {
+      "post": {
+        "operationId": "WebhookEventPresentationStarted",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation started",
+        "description": "The homeowner presses start on the intro screen, or starts a presentation from a generic deck link. A visit shown no intro never emits it.\n\nSubscribe to `presentation.started`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventPresentationStarted"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "presentation.completed": {
+      "post": {
+        "operationId": "WebhookEventPresentationCompleted",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation completed",
+        "description": "The viewer reaches the last slide, even by skipping ahead. Fires on every visit that gets there, so count distinct `presentationId` values for a completion rate.\n\nSubscribe to `presentation.completed`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventPresentationCompleted"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "slide.viewed": {
+      "post": {
+        "operationId": "WebhookEventSlideViewed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Slide viewed",
+        "description": "The viewer leaves a slide or hides the tab while on it. One event per slide visit. If the tab was hidden first, `durationMs` can be the time up to then; the longer final time is saved in the event log but not sent again.\n\nSubscribe to `slide.viewed`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventSlideViewed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "narration.played": {
+      "post": {
+        "operationId": "WebhookEventNarrationPlayed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Narration played",
+        "description": "The outcome of a slide's narration is known: it finished, or the viewer moved on or left. High volume: up to one per narrated slide visit.\n\nSubscribe to `narration.played`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventNarrationPlayed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "video.played": {
+      "post": {
+        "operationId": "WebhookEventVideoPlayed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Video played",
+        "description": "The viewer was offered the video on a video slide and its outcome is known, whether or not they pressed play.\n\nSubscribe to `video.played`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventVideoPlayed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "cta.clicked": {
+      "post": {
+        "operationId": "WebhookEventCtaClicked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Call to action clicked",
+        "description": "The viewer clicks the presentation's call-to-action button.\n\nSubscribe to `cta.clicked`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventCtaClicked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "contract.signed": {
+      "post": {
+        "operationId": "WebhookEventContractSigned",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Contract signed",
+        "description": "The homeowner signs the contract.\n\nSubscribe to `contract.signed`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventContractSigned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "question.asked": {
+      "post": {
+        "operationId": "WebhookEventQuestionAsked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Question answered",
+        "description": "The assistant answers a question. A question the assistant could not answer, or answered with low confidence, sends `question.escalated` instead, never both.\n\nSubscribe to `question.asked`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventQuestionAsked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "question.escalated": {
+      "post": {
+        "operationId": "WebhookEventQuestionEscalated",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Question needs follow-up",
+        "description": "The assistant could not answer a question, or answered with low confidence. Sent instead of `question.asked`, never alongside it.\n\nSubscribe to `question.escalated`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventQuestionEscalated"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "appointment.booked": {
+      "post": {
+        "operationId": "WebhookEventAppointmentBooked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Appointment booked",
+        "description": "The homeowner books an appointment from the presentation.\n\nSubscribe to `appointment.booked`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventAppointmentBooked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "presentation.blocked": {
+      "post": {
+        "operationId": "WebhookEventPresentationBlocked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation blocked",
+        "description": "A presentation has waited 24 hours for lead data its deck needs, or its deck was deleted while it waited. Sent once per presentation.\n\nSubscribe to `presentation.blocked`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventPresentationBlocked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "presentation.generation_failed": {
+      "post": {
+        "operationId": "WebhookEventPresentationGenerationFailed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation failed to generate",
+        "description": "A presentation could not be generated because of a failure on our side. Sent at most once per presentation.\n\nSubscribe to `presentation.generation_failed`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventPresentationGenerationFailed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "email.sent": {
+      "post": {
+        "operationId": "WebhookEventEmailSent",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation email processed",
+        "description": "A presentation email was sent, skipped or failed. Check `status`: the event name alone does not mean the email went out.\n\nSubscribe to `email.sent`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventEmailSent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "email.opened": {
+      "post": {
+        "operationId": "WebhookEventEmailOpened",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation email opened",
+        "description": "The first open of a presentation email is reported. Mail apps that load images automatically, such as Apple Mail, count as opens.\n\nSubscribe to `email.opened`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventEmailOpened"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "email.bounced": {
+      "post": {
+        "operationId": "WebhookEventEmailBounced",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation email bounced",
+        "description": "The homeowner's mail server rejected or blocked the presentation email.\n\nSubscribe to `email.bounced`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventEmailBounced"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "email.dropped": {
+      "post": {
+        "operationId": "WebhookEventEmailDropped",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation email dropped",
+        "description": "The email provider refused to send the email, for example because the address bounced before or unsubscribed.\n\nSubscribe to `email.dropped`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventEmailDropped"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "email.complained": {
+      "post": {
+        "operationId": "WebhookEventEmailComplained",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Presentation email marked as spam",
+        "description": "The homeowner marked the presentation email as spam.\n\nSubscribe to `email.complained`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventEmailComplained"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "email.unsubscribed": {
+      "post": {
+        "operationId": "WebhookEventEmailUnsubscribed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Homeowner unsubscribed",
+        "description": "The homeowner unsubscribed from presentation emails.\n\nSubscribe to `email.unsubscribed`. A `*` subscription also receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventEmailUnsubscribed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "user_question.asked": {
+      "post": {
+        "operationId": "WebhookEventUserQuestionAsked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Question submitted",
+        "description": "The viewer submits a question, before it is answered. The answer follows as `question.asked` or `question.escalated` with the same `questionId`. Carries no question text.\n\nSubscribe to `user_question.asked` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventUserQuestionAsked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "user_question.failed": {
+      "post": {
+        "operationId": "WebhookEventUserQuestionFailed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Question got no answer",
+        "description": "A submitted question failed before the viewer received an answer. `questionId` matches the `user_question.asked` event.\n\nSubscribe to `user_question.failed` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventUserQuestionFailed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "chat_dialogue.opened": {
+      "post": {
+        "operationId": "WebhookEventChatDialogueOpened",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Chat opened",
+        "description": "The viewer opens the chat. Not sent when the chat opens by itself.\n\nSubscribe to `chat_dialogue.opened` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventChatDialogueOpened"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "intro.viewed": {
+      "post": {
+        "operationId": "WebhookEventIntroViewed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Intro viewed",
+        "description": "The intro screen is shown. At most once per page load.\n\nSubscribe to `intro.viewed` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventIntroViewed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "loading_screen.viewed": {
+      "post": {
+        "operationId": "WebhookEventLoadingScreenViewed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Loading screen viewed",
+        "description": "The loading screen is shown while the presentation is prepared. At most once per page load.\n\nSubscribe to `loading_screen.viewed` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventLoadingScreenViewed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "selected_product.confirmed": {
+      "post": {
+        "operationId": "WebhookEventSelectedProductConfirmed",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Product confirmed",
+        "description": "The viewer confirms their selected product from a \"Confirm Selection\" call to action.\n\nSubscribe to `selected_product.confirmed` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventSelectedProductConfirmed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "narration.turned_on": {
+      "post": {
+        "operationId": "WebhookEventNarrationTurnedOn",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Narration turned on",
+        "description": "The viewer turns narration on.\n\nSubscribe to `narration.turned_on` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventNarrationTurnedOn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "narration.turned_off": {
+      "post": {
+        "operationId": "WebhookEventNarrationTurnedOff",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Narration turned off",
+        "description": "The viewer turns narration off.\n\nSubscribe to `narration.turned_off` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventNarrationTurnedOff"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
+          }
+        }
+      }
+    },
+    "presentation.speak_to_a_human_clicked": {
+      "post": {
+        "operationId": "WebhookEventPresentationSpeakToAHumanClicked",
+        "tags": [
+          "Webhook Events"
+        ],
+        "summary": "Speak to a human clicked",
+        "description": "The viewer clicks the button to call your company. It does not mean the call connected.\n\nSubscribe to `presentation.speak_to_a_human_clicked` by name: a `*` subscription never receives it.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-Webhook-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`t=<unix seconds>,v1=<hex digest>`. Only sent once signing is set up for the subscription"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEventPresentationSpeakToAHumanClicked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "429": {
+            "description": "Retried later"
+          },
+          "2XX": {
+            "description": "Received. The event is not sent again"
+          },
+          "4XX": {
+            "description": "Rejected. The event is not retried"
+          },
+          "5XX": {
+            "description": "Retried later"
           }
         }
       }
