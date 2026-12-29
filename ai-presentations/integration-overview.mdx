@@ -19,11 +19,11 @@ Choose a template, then call `POST /api/decks/{deckId}/presentations` with prosp
 
 ## Deliver the link
 
-Send the returned URL through your CRM, email, or text workflow. To have AI Presentations email it, configure the template with `GET/PUT /api/decks/{deckId}/delivery` and call `POST /api/presentations/{presentationId}/send`. Journey ingest can send automatically; use `POST /api/presentations/send` for idempotent follow-up emails to an ingested presentation. See [Automated email delivery](/ai-presentations/guides/homeowner-emails#automated-email-delivery) for recipient overrides and delivery tracking.
+Send the returned URL through your CRM, email, or text workflow. To have AI Presentations email it, configure the template in [Configure homeowner emails](/ai-presentations/guides/email-settings) and call `POST /api/presentations/{presentationId}/send`. Reminders are scheduled automatically when they are turned on for the template. See [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails) for recipient overrides and delivery tracking.
 
 ## Receive events
 
-Create subscriptions before sharing links. Listen for `presentation.opened`, `slide.viewed`, `cta.clicked`, `appointment.booked`, and `contract.signed`; add `email.sent` and `email.opened` when using presentation emails. [Engagement notifications](/ai-presentations/guides/notifications) covers channels, payload verification, retries, and event versions.
+Create subscriptions before sharing links. Listen for `presentation.opened`, `slide.viewed`, `cta.clicked`, `appointment.booked`, and `contract.signed`; add `email.sent` and `email.opened` when using presentation emails. Follow the steps in [Engagement notifications](/ai-presentations/guides/notifications) to create a subscription, verify webhook signatures, and query the [event log](/ai-presentations/guides/notifications#event-log).
 
 ## Act on engagement
 
