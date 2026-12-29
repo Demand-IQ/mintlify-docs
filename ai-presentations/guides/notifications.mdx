@@ -25,7 +25,7 @@ Homeowner action or email outcome  →  Event  →  Matching subscriptions  → 
 
 A `*` subscription receives standard events. Background events such as `short_link.clicked` and `presentation.link_clicked` are delivered only when the subscription names that event type.
 
-Create subscriptions before you share presentation links. Homeowner emails are a separate send: configure them in [Configure homeowner emails](/ai-presentations/guides/email-settings), and send a configured email from [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails). Create the presentation itself with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api).
+Create subscriptions before you share presentation links. Homeowner emails are a separate send: configure them in [Configure homeowner emails](/ai-presentations/guides/email-settings), and send a configured email from [Email presentations via API](/ai-presentations/guides/homeowner-emails). Create the presentation itself with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api).
 
 ## What you'll need
 
@@ -322,7 +322,7 @@ On `slide.viewed`, `narration.played`, and `video.played`, `slideId` is the pres
 
 ### Email delivery events
 
-These events fire when AI Presentations emails a homeowner. Sender, reply-to, subject lines, preview text, images, tokens, and copy performance are covered in [Configure homeowner emails](/ai-presentations/guides/email-settings). Follow-up sends are covered in [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails).
+These events fire when AI Presentations emails a homeowner. Sender, reply-to, subject lines, preview text, images, tokens, and copy performance are covered in [Configure homeowner emails](/ai-presentations/guides/email-settings). Follow-up sends are covered in [Email presentations via API](/ai-presentations/guides/homeowner-emails).
 
 Each send emits an `email.sent` event. `email.opened` fires once per delivery, on the first open SendGrid reports. Opens triggered by mail-client privacy features (such as Apple Mail Privacy Protection prefetching images) count as opens. When you fetch these entries from `GET /api/notifications/events`, each `email.opened` entry carries a top-level `machineOpen` flag: `true` when every open SendGrid reported for the delivery was automatic.
 
@@ -527,7 +527,7 @@ Key notification endpoints:
 - `GET/PUT/DELETE /api/notifications/subscriptions/{subscriptionId}` — manage a specific subscription
 - `GET /api/notifications/events` — query the event log with filters and keyset pagination. Page forward with `cursor` from the previous response's `page.nextCursor`, or poll with `recent=1` for the last 90 seconds on the server clock. The default `limit` is 25 (cap 100); `offset` is no longer accepted and requests that send it are rejected with a `400`.
 
-Email configuration and template-performance endpoints are documented in [Configure homeowner emails](/ai-presentations/guides/email-settings#api-reference). Send endpoints are documented in [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails).
+Email configuration and template-performance endpoints are documented in [Configure homeowner emails](/ai-presentations/guides/email-settings#api-reference). Send endpoints are documented in [Email presentations via API](/ai-presentations/guides/homeowner-emails).
 
 See the **API Reference** tab for full request and response details.
 
@@ -536,5 +536,5 @@ See the **API Reference** tab for full request and response details.
 - [Integration overview](/ai-presentations/integration-overview) — the complete create, deliver, and follow-up flow
 - [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) — create the presentation you'll track
 - [Configure homeowner emails](/ai-presentations/guides/email-settings) — set the sender, copy, and images for homeowner emails
-- [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails) — send a configured email, then subscribe to email events
+- [Email presentations via API](/ai-presentations/guides/homeowner-emails) — send a configured email, then subscribe to email events
 - **API Reference** — full request/response details for every endpoint, in the sidebar
