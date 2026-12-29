@@ -10,7 +10,7 @@ Use this flow to email each new lead automatically:
 New lead  →  Create presentation  →  Send email API  →  Lead's inbox
 ```
 
-Your code or workflow makes both calls. Creating the presentation does not send the email by itself. You can also use the send API to email on demand or resend, and a separate endpoint sends reminders.
+Your code or workflow makes both calls. Creating the presentation does not send the email by itself. You can also use the send API to email on demand or resend. Reminders are scheduled by AI Presentations after the first email; there is no extra call.
 
 This guide assumes the template's email is already configured. To change the sender, subject, or copy, see [Configure homeowner emails](/ai-presentations/guides/email-settings).
 
@@ -68,7 +68,7 @@ Use `deck_presentation_id`, not the URL, to identify the presentation. A `pendin
 
 <Step title="Send the email">
 <span id="step-3-send-the-email" />
-Call `POST /api/presentations/{presentationId}/send`. AI Presentations sends (or resends) the homeowner email using the deck's configured delivery settings.
+Call `POST /api/presentations/{presentationId}/send`. AI Presentations sends (or resends) the homeowner email using the template's saved delivery settings.
 
 <Tabs>
 <Tab title="Automatic: after creating a presentation" id="automatic-after-creating-a-presentation">
@@ -186,7 +186,7 @@ Override recipients bypass the homeowner-email check. Recipient suppression stil
 
 `sent` means the email provider accepted the message. `skipped` and `failed` are decided outcomes: the attempt is recorded, and nothing was emailed. See [Skip and fail reasons](#skip-and-fail-reasons).
 
-Each send emits an `email.sent` event. Opens emit `email.opened`. Failures emit `email.bounced`, `email.dropped`, `email.complained`, and `email.unsubscribed`. Subscribe to them on [Engagement notifications](/ai-presentations/guides/notifications#email-delivery-events).
+Each send emits an `email.sent` event. Opens emit `email.opened`. Later delivery problems emit `email.bounced`, `email.dropped`, `email.complained`, and `email.unsubscribed`. Subscribe to them on [Engagement notifications](/ai-presentations/guides/notifications#email-delivery-events).
 </Step>
 
 <Step title="Handle errors and limits">
@@ -206,50 +206,14 @@ Fix the request or the presentation before you retry a `4xx`. A `503` means the 
 AI Presentations trims each override address. A value exactly at 20 recipients is accepted. More than 20, or any invalid address, returns the `400` above.
 </Step>
 
-<Step title="Optionally send a reminder">
+<Step title="Turn on automatic reminders">
 <span id="step-6-optionally-send-a-reminder" />
-Reminders use a separate endpoint from the first send. After the first email, call `POST /api/presentations/send` to send a follow-up. Authenticate with a Bearer token in the `Authorization` header. Name the presentation with `presentation_id`. A company credential only reaches its own company's presentations.
+<span id="step-6-turn-on-automatic-reminders" />
+There is no extra API call. After a first email reaches the homeowner, AI Presentations schedules the reminder itself when reminders are on for the template.
 
-```json
-{
-  "presentation_id": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
-  "idempotency_key": "reminder-48213-1",
-  "subject_variant": "reminder"
-}
-```
+In the template's **Email** tab, switch on **Send a reminder after the first email** and choose **Send after**. The delay is a whole number of days from 1 to 7. The default is 2. See [Reminder subject line](/ai-presentations/guides/email-settings#reminder-subject-line).
 
-```bash
-curl -X POST \
-  https://presentations.demand-iq.com/api/presentations/send \
-  -H "Authorization: Bearer $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "presentation_id": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
-    "idempotency_key": "reminder-48213-1",
-    "subject_variant": "reminder"
-  }'
-```
-
-- Instead of `presentation_id`, you can send `deck_id` and `source_event_id` together. Both fields are then required. A request that includes `presentation_id` together with `deck_id` or `source_event_id` returns `400`.
-- `presentation_id` must be a UUID.
-- `idempotency_key` is required and must be 1 to 64 characters. Each key gets one delivery attempt and at most one email.
-- `skip_if` is deprecated and ignored. AI Presentations still accepts it, so existing callers keep working.
-- `subject_variant` is required and must be `reminder`. `initial` returns `400`.
-
-A reminder goes to every homeowner who got the first email, whether or not they opened it or viewed the presentation. Only the suppression, parked, failed, first-send, and reminder switch checks can skip it. AI Presentations reads the deck's reminder switch at send time. If reminders are off for the deck, or the deck has no saved email settings, the reminder is skipped with the reason `reminder_disabled`. Turning the switch off therefore cancels reminders that are already scheduled.
-
-| Status | Meaning | Retry? |
-| --- | --- | --- |
-| `200` | `send_status: "sent"`, with `presentation_id` and `delivery_id` | No |
-| `200` | `send_status: "skipped"`, with `reason`: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send`, or `reminder_disabled` | No. A skip is a correct outcome. |
-| `200` | `send_status: "failed"`, with `reason` such as `Could not load the homeowner's information` | No. A retry with the same key returns the same result. |
-| `400` | `{ "error": "..." }` describing the invalid field | No. Fix the request. |
-| `401` | `{ "error": "Unauthorized" }` | No. Fix the credential. |
-| `409` | `{ "error": "A send with this idempotency_key is still in progress", "code": "SEND_IN_PROGRESS" }` | Yes, with the same key |
-| `500` | `{ "error": "Failed to send presentation" }` | Yes, with the same key |
-| `503` | `{ "error": "Core API unavailable — please retry" }` | Yes, with the same key |
-
-A repeated call with the same key never sends a second email. Once the first call finishes, a repeat returns its original response. If a call stops mid-send, AI Presentations lets a new call with the same key take over after 10 minutes. Every skip except `no_presentation` is recorded as a delivery attempt and emits one `email.sent` event with its `skipReason`.
+A send to override recipients does not schedule a reminder. The reminder goes out whether or not the homeowner opened the first email.
 </Step>
 </Steps>
 
@@ -279,4 +243,4 @@ A homeowner with no email address cannot receive the presentation email. A missi
 - [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) — create the presentation, then chain the send call
 - [Engagement notifications](/ai-presentations/guides/notifications) — get alerts when a homeowner opens the email or the presentation, and when a send fails
 - [Integration overview](/ai-presentations/integration-overview) — the complete create, deliver, and follow-up flow
-- **API Reference** — full request/response details for every endpoint, in the sidebar
+- **API Reference** — other AI Presentations endpoints, in the sidebar
