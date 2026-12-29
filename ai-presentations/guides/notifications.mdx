@@ -6,7 +6,7 @@ icon: bell
 
 Your team and the systems you connect receive these notifications. Subscribe when a homeowner opens a presentation, watches a slide, asks a question, books an appointment, or signs a contract, and when a presentation email is sent, opened, or fails. AI Presentations delivers each event to a webhook, an email inbox, or the console log.
 
-Homeowners receive the presentation link by email. Configure that send in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails).
+Homeowners receive the presentation link by email. Configure that send in [Configure homeowner emails](/ai-presentations/guides/email-settings). To send a configured email via API, see [Trigger homeowner emails via API](/ai-presentations/guides/homeowner-emails).
 
 Start with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) to create the presentation you'll track. The [Integration overview](/ai-presentations/integration-overview) connects creation, delivery, and follow-up. Subscription management requires a session cookie or an SSO Bearer session token; a presentation-creation API key does not replace a session here.
 
@@ -109,7 +109,7 @@ Both events can also carry an optional `questionId`. It matches the [`user_quest
 
 ### Email delivery events
 
-These events fire when AI Presentations emails a homeowner. Sender, reply-to, subject lines, preview text, images, tokens, follow-up sends, and copy performance are covered in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails).
+These events fire when AI Presentations emails a homeowner. Sender, reply-to, subject lines, preview text, images, tokens, and copy performance are covered in [Configure homeowner emails](/ai-presentations/guides/email-settings). Follow-up sends are covered in [Trigger homeowner emails via API](/ai-presentations/guides/homeowner-emails).
 
 Each send emits an `email.sent` event. When SendGrid reports the recipient has opened the message, AI Presentations records the open and emits an `email.opened` event — subscribe to it from your existing notification subscriptions to track opens in real time. `email.opened` fires once per delivery, on the first open SendGrid reports. Opens triggered by mail-client privacy features (such as Apple Mail Privacy Protection prefetching images) count as opens. When you fetch these entries from `GET /api/notifications/events`, each `email.opened` entry carries a top-level `machineOpen` flag: `true` when every open SendGrid reported for the delivery was automatic (for example, an MPP prefetch), so you can render them as "Email Opened (automatic)" and separate them from real reads.
 
@@ -164,7 +164,7 @@ The payload carries `presentationId`, `deckId`, and `slideId` (the last slide). 
 
 ### Tagged link arrivals
 
-`presentation.link_clicked` fires once per page load when the viewer opens from a link carrying a `utm_source`, such as the link in a presentation email (`utm_source=email`). It fires whatever screen comes first, so a homeowner who leaves from the intro or the loading screen is still recorded. `presentation.opened` fires only once the presentation is ready. Presentation previews never emit it. The email **Clicked** rate in [Compare email copy performance](/ai-presentations/guides/homeowner-emails#compare-email-copy-performance) counts these events for `utm_source=email`.
+`presentation.link_clicked` fires once per page load when the viewer opens from a link carrying a `utm_source`, such as the link in a presentation email (`utm_source=email`). It fires whatever screen comes first, so a homeowner who leaves from the intro or the loading screen is still recorded. `presentation.opened` fires only once the presentation is ready. Presentation previews never emit it. The email **Clicked** rate in [Compare email copy performance](/ai-presentations/guides/email-settings#compare-email-copy-performance) counts these events for `utm_source=email`.
 
 The payload carries `presentationId`, `deckId`, `openSource` (the link's `utm_source`), and `visitorKind`, which works the same way as on [`presentation.opened`](#opened-presentations). `deckId` is `null` when the template has been deleted. AI Presentations doesn't send an email notification for this event.
 
@@ -323,6 +323,6 @@ Key notification endpoints:
 - `GET/PUT/DELETE /api/notifications/subscriptions/{subscriptionId}` — manage a specific subscription
 - `GET /api/notifications/events` — query the event log with filters and keyset pagination. Page forward with `cursor` from the previous response's `page.nextCursor`, or poll with `recent=1` for the last 90 seconds on the server clock. The default `limit` is 25 (cap 100); `offset` is no longer accepted and requests that send it are rejected with a `400`.
 
-Email delivery, send, and template-performance endpoints are documented in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails#api-reference).
+Email configuration and template-performance endpoints are documented in [Configure homeowner emails](/ai-presentations/guides/email-settings#api-reference). Send endpoints are documented in [Trigger homeowner emails via API](/ai-presentations/guides/homeowner-emails).
 
 See the **API Reference** tab for full request and response details.
