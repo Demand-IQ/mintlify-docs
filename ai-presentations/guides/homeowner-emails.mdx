@@ -1,42 +1,102 @@
 ---
-title: Trigger homeowner emails via API
-description: Send a configured homeowner email for an existing presentation, including recipient overrides, delivery status, and optional reminders.
+title: Send automatic homeowner emails via API
+description: Whenever your system creates a presentation for a lead, call the send API to email that lead their presentation link automatically.
 icon: envelope
 ---
 
-This guide shows the fastest way to email a presentation link to a homeowner:
+Whenever your system creates a new presentation for a lead, chain a second API call to email that lead their presentation link automatically:
 
 ```
-Presentation ID  →  Send Email API  →  Homeowner inbox
+New lead  →  Create presentation  →  Send email API  →  Lead's inbox
 ```
 
-The email copy, sender, and settings are already configured in your account. This guide covers sending those emails via API. To change the copy, sender, or other email settings, see [Configure homeowner emails](/ai-presentations/guides/email-settings).
+Your code or workflow makes both calls. Creating the presentation does not send the email by itself. The same send call also covers an on-demand email, a resend, or a later reminder.
+
+The email uses the sender, subject, and copy saved on the template. To change those, see [Configure homeowner emails](/ai-presentations/guides/email-settings).
 
 It's written for developers integrating AI Presentations into a CRM, lead platform, or backend. Follow the numbered steps with the `curl` examples.
 
 <Note>
-  This guide assumes homeowner emails are already configured in your account. If
-  they aren't yet, set them up in
-  [Configure homeowner emails](/ai-presentations/guides/email-settings). Create
-  the presentation first with
+  Create the presentation first with
   [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api).
 </Note>
 
 ## How it works
 
-Sending a homeowner email is one API call to one endpoint — `POST /api/presentations/{presentationId}/send`. AI Presentations uses the deck's configured delivery settings. An empty body, or no body, sends to the homeowner. Pass `{ "emails": ["jordan.lee@example.com"] }` to send to other recipients instead.
+The usual setup is two calls. Create the presentation with `POST /api/decks/{deckId}/presentations`. As soon as that response returns, call `POST /api/presentations/{presentationId}/send` and pass `deck_presentation_id` from the create response as `{presentationId}`. AI Presentations emails the lead using the template's saved delivery settings.
 
-Every call records a new delivery attempt. You control how often you resend. The response includes a `delivery_id` and a `status` of `sent`, `skipped`, or `failed`.
+You do not need to wait until the presentation status is `ready`. Create often returns `pending`, or `not_started` when generation waits for the lead to open the link. The send endpoint accepts both. It delivers the email immediately and does not hold the message until generation finishes. The email contains the presentation link. If the lead opens that link while generation is still running, the viewer shows its loading screen. Send is refused only when generation has failed, or when the presentation is waiting on lead data.
+
+An empty body, or no body, sends to the homeowner. Pass `{ "emails": ["jordan.lee@example.com"] }` to send to other recipients instead. Every call records a new delivery attempt. You control how often you resend. The response includes a `delivery_id` and a `status` of `sent`, `skipped`, or `failed`.
 
 A company credential only reaches its own company's presentations.
+
+This example creates a presentation for a new lead, then emails that lead right away. Use the `deck_presentation_id` from the create response. Do not wait for `ready`.
+
+```ts
+const apiKey = process.env.DEMAND_IQ_API_KEY!;
+const deckId = "3f6f2c1e-8a4b-4b6e-9f2d-1c5a7e9b0d42";
+
+const createdResponse = await fetch(
+  `https://presentations.demand-iq.com/api/decks/${deckId}/presentations`,
+  {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      homeowner: {
+        first_name: "Dana",
+        last_name: "Rivera",
+        address: "1234 Maple Street",
+        city: "Charlotte",
+        state: "NC",
+        zip: "28205",
+        country: "US",
+        email: "dana@example.com",
+        phone: "+1 704 555 0123",
+      },
+    }),
+  }
+);
+
+if (!createdResponse.ok) {
+  throw new Error(`Create failed: ${createdResponse.status}`);
+}
+
+const created = (await createdResponse.json()) as {
+  deck_presentation_id: string;
+  url: string;
+  status: string;
+};
+
+// Create does not send the email. This second call does.
+// pending and not_started are fine; do not wait for ready.
+const sendResponse = await fetch(
+  `https://app.demand-iq.com/api/presentations/${created.deck_presentation_id}/send`,
+  {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  }
+);
+
+const sent = await sendResponse.json();
+```
+
+In Zapier or another no-code tool, use the same two requests: create the presentation, then send a second request to the send endpoint with `deck_presentation_id` from the first response.
 
 ## What you'll need
 
 1. **An API key**, generated from the dashboard. Covered in [Step 1](#step-1-generate-an-api-key).
-2. **A presentation ID.** Create the presentation first. Covered in [Step 2](#step-2-have-a-presentation-id).
-3. **Homeowner emails configured** for the deck. See [Configure homeowner emails](/ai-presentations/guides/email-settings).
+2. **A presentation for the lead.** Your workflow creates it, then calls send with the returned `deck_presentation_id`. Covered in [Step 2](#step-2-have-a-presentation-id).
+3. **Saved email settings** on the template. See [Configure homeowner emails](/ai-presentations/guides/email-settings).
 
-All send API requests go to the production base URL:
+Create requests go to `https://presentations.demand-iq.com`. Send requests go to the production base URL:
 
 ```
 https://app.demand-iq.com
@@ -58,7 +118,7 @@ A company credential only reaches its own company's presentations. A missing or 
 
 <Step title="Have a presentation ID">
 <span id="step-2-have-a-presentation-id" />
-Create the presentation first with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api). The create response includes `deck_presentation_id`. That value is the `{presentationId}` in the send URL.
+The typical setup is to create the presentation, then call send immediately with the ID from that response. Create it with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api). The create response includes `deck_presentation_id`. That value is the `{presentationId}` in the send URL.
 
 ```json
 {
@@ -68,7 +128,7 @@ Create the presentation first with [Get a Presentation URL via API](/ai-presenta
 }
 ```
 
-Use `deck_presentation_id`, not the URL, to identify the presentation.
+Use `deck_presentation_id`, not the URL, to identify the presentation. A `pending` status is enough to send. You do not need to poll until `ready`, and AI Presentations does not defer the email until generation finishes. The combined create-then-send example is in [How it works](#how-it-works).
 </Step>
 
 <Step title="Send the email">
@@ -218,7 +278,7 @@ A homeowner with no email address cannot receive the presentation email. A missi
 ## What's next
 
 - [Configure homeowner emails](/ai-presentations/guides/email-settings) — sender, reply-to, subject lines, preview text, images, tokens, and copy performance
-- [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) — create the presentation and get its ID
+- [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) — create the presentation, then chain the send call
 - [Engagement notifications](/ai-presentations/guides/notifications) — get alerts when a homeowner opens the email or the presentation, and when a send fails
 - [Integration overview](/ai-presentations/integration-overview) — the complete create, deliver, and follow-up flow
 - **API Reference** — full request/response details for every endpoint, in the sidebar
