@@ -1,61 +1,301 @@
 ---
 title: Engagement notifications
-description: Notify your team and systems about homeowner engagement — opens, questions, appointments, signed contracts, and email delivery — by webhook, email, or the console.
+description: Subscribe to homeowner engagement and email-delivery events, then receive each one by webhook, email, or the console.
 icon: bell
 ---
 
-Your team and the systems you connect receive these notifications. Subscribe when a homeowner opens a presentation, watches a slide, asks a question, books an appointment, or signs a contract, and when a presentation email is sent, opened, or fails. AI Presentations delivers each event to a webhook, an email inbox, or the console log.
+Engagement notifications tell your team and systems when a homeowner opens a presentation, asks a question, books an appointment, signs a contract, or when a presentation email is sent, opened, or fails. You subscribe to the events you care about and receive each one as a webhook POST, an email, or a console log line. Every event is also stored in the event log so you can reconcile activity independently of delivery.
 
-Homeowners receive the presentation link by email. Configure that send in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails).
+## Use cases
 
-Start with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) to create the presentation you'll track. The [Integration overview](/ai-presentations/integration-overview) connects creation, delivery, and follow-up. Subscription management requires a session cookie or an SSO Bearer session token; a presentation-creation API key does not replace a session here.
+- **Speed to lead.** Alert the assigned rep when a homeowner opens or finishes a presentation.
+- **Prioritization.** Rank follow-up by who finished, asked a question, or followed the short link.
+- **CRM automation.** Post opens, CTA clicks, appointments, and signed contracts to your CRM from a webhook.
+- **Objection handling.** Save the homeowner's question on the lead before the rep calls.
+- **Re-engagement.** Reach the homeowner when a presentation is blocked, generation fails, or an email never opens.
+- **Handoffs.** Start scheduling or onboarding when the homeowner books or signs.
 
-## Why use engagement notifications
+## How it works
 
-Use these events to start the next step with a homeowner. A webhook can update your CRM or create a task. An email can alert a rep.
+AI Presentations records each engagement or email-delivery event, then delivers it to every active subscription that matches the event type (or `*`) and optional template scope.
 
-| Event | Example workflow | Business outcome |
+```
+Homeowner action or email outcome  →  Event  →  Matching subscriptions  →  Webhook, email, or console
+```
+
+A `*` subscription receives standard events. Background events such as `short_link.clicked` and `presentation.link_clicked` are delivered only when the subscription names that event type.
+
+Create subscriptions before you share presentation links. Homeowner emails are a separate send; configure those in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails). Create the presentation itself with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api).
+
+## What you'll need
+
+1. **An AI Presentations account.** Your organization must be provisioned — if you're not sure, ask your Demand IQ account manager.
+2. **A session.** Subscription and event-log endpoints accept a session cookie from `POST /api/auth/login`, or an SSO Bearer session token. A presentation-creation API key does not replace a session here. See [Authentication](/ai-presentations/authentication#session-authentication).
+3. **A webhook URL**, if you want events in your own system. Covered in [Step 3](#step-3-create-a-subscription).
+4. **A presentation to generate events**, if you want to test with a real open. Covered in [Step 5](#step-5-test-with-a-sample-event).
+
+All notification API requests go to the production base URL:
+
+```
+https://presentations.demand-iq.com
+```
+
+<Steps>
+<Step title="Get session credentials">
+<span id="step-1-get-session-credentials" />
+Log in once and keep the session cookie. The examples below use a curl cookie jar (`-b cookies.txt`):
+
+```bash
+curl -c cookies.txt -X POST https://presentations.demand-iq.com/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "you@yourcompany.com",
+    "password": "••••••••"
+  }'
+```
+
+A `401 Unauthorized` on a later request means the session expired — log in again. SSO clients can send the token from `POST /api/auth/sso/exchange` as `Authorization: Bearer <token>` instead of a cookie.
+</Step>
+
+<Step title="Pick the events you want">
+<span id="step-2-pick-the-events-you-want" />
+Each subscription listens for one `eventType`. Create one subscription per event, or use `*` for every standard event.
+
+Common starting set:
+
+| Event type | Use it to |
+| --- | --- |
+| `presentation.opened` | Know when someone loads the presentation |
+| `presentation.completed` | Know when a viewer reaches the last slide |
+| `question.asked` | Capture a question the AI answered |
+| `question.escalated` | Follow up when the AI could not answer confidently |
+| `cta.clicked` | React to a call-to-action click |
+| `appointment.booked` | Start scheduling |
+| `contract.signed` | Start onboarding |
+| `email.sent` / `email.opened` | Track presentation-email delivery |
+| `email.bounced` / `email.dropped` / `email.complained` / `email.unsubscribed` | Catch a failed or opted-out send |
+| `presentation.blocked` / `presentation.generation_failed` | Catch a presentation that never became ready |
+
+Subscribe to `short_link.clicked`, `presentation.link_clicked`, and [viewer interaction events](#viewer-interaction-events) by name. A `*` subscription never receives those. Full list: [Event types](#event-types).
+</Step>
+
+<Step title="Create a subscription">
+<span id="step-3-create-a-subscription" />
+Call `POST /api/notifications/subscriptions` with a name, event type, channel, and channel config. Optionally pass `deckId` to limit the subscription to one template.
+
+```bash
+curl -b cookies.txt -X POST \
+  https://presentations.demand-iq.com/api/notifications/subscriptions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "CRM — presentation opened",
+    "eventType": "presentation.opened",
+    "channel": "webhook",
+    "channelConfig": {
+      "url": "https://hooks.example.com/ai-presentations",
+      "headers": {
+        "Authorization": "Bearer your-secret-token"
+      }
+    }
+  }'
+```
+
+| Field | Required | Notes |
 | --- | --- | --- |
-| `presentation.opened`, `presentation.completed` | Alert the assigned rep when a homeowner opens the presentation or reaches the last slide | The rep can call while the homeowner is still engaged |
-| `presentation.completed`, `question.asked`, `question.escalated`, `short_link.clicked` | Rank follow-up by who finished, asked a question, or followed the short link | Reps work the most interested homeowners first |
-| `presentation.opened`, `email.sent`, `email.opened`, `cta.clicked`, `appointment.booked`, `contract.signed` | Post the event to your CRM from a webhook | Lead status, follow-up sequences, and tasks update from the event |
-| `question.asked`, `question.escalated` | Save the question on the lead before the rep calls | The rep sees what the homeowner is unsure about |
-| `presentation.blocked`, `presentation.generation_failed`, `email.sent` | Reach the homeowner by text or phone when the presentation is blocked or generation fails. Resend the email when `email.sent` has no later `email.opened` or `presentation.opened` | Outreach continues for a blocked, failed, or never-opened presentation |
-| `appointment.booked`, `contract.signed` | Start scheduling, onboarding, or operations work | The handoff begins when the homeowner books or signs |
+| `name` | **Yes** | Label for your reference, 1–255 characters |
+| `eventType` | **Yes** | One event type, or `*` |
+| `channel` | **Yes** | `webhook`, `email`, or `console` |
+| `channelConfig` | **Yes** | Webhook: `{ "url": "https://..." }` and optional `headers`. Email: `{ "toEmails": ["..."] }` (up to 20). Console: `{}` |
+| `deckId` | No | Limit to one template. Omit for all templates |
+| `isActive` | No | Defaults to `true`. Set `false` to store the subscription without delivering |
 
-Turn on **Presentation Completed** in the template **Settings** tab to email your team when a homeowner finishes ([Completed presentations](#completed-presentations)). To count short link clicks in the follow-up ranking, set the subscription's event type to `short_link.clicked` ([Short link clicks](#short-link-clicks)).
+The response is the created subscription:
+
+```json
+{
+  "id": "9c4e2a71-6b18-4d3f-8e90-1a2b3c4d5e6f",
+  "organizationId": "2f8a1c90-4d3e-4b7a-9c1d-6e5f4a3b2c10",
+  "name": "CRM — presentation opened",
+  "eventType": "presentation.opened",
+  "channel": "webhook",
+  "channelConfig": {
+    "url": "https://hooks.example.com/ai-presentations",
+    "headers": {
+      "Authorization": "Bearer your-secret-token"
+    }
+  },
+  "deckId": null,
+  "isActive": true,
+  "createdAt": "2026-01-15T10:30:00.000Z",
+  "updatedAt": "2026-01-15T10:30:00.000Z"
+}
+```
+
+Save `id` — it is the `{subscriptionId}` for later updates. An invalid body returns `400`. An active email subscription with no recipients also returns `400`.
+
+Creating a subscription does not provision a signing secret. Contact Demand IQ to arrange signing. Until then, put a secret `Authorization` header on the subscription and require it on your endpoint.
+
+Email and console configs are in [Delivery channels](#delivery-channels). To change recipients or toggles in the dashboard, see [Email notifications in Settings](#email-notifications-in-settings).
+</Step>
+
+<Step title="Verify signatures and respond correctly">
+<span id="step-4-verify-signatures-and-respond-correctly" />
+AI Presentations POSTs JSON to your webhook URL. The envelope looks like this:
+
+```json
+{
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
+  "event_type": "presentation.opened",
+  "event_version": 1,
+  "organization_id": "2f8a1c90-4d3e-4b7a-9c1d-6e5f4a3b2c10",
+  "occurred_at": "2026-01-15T10:30:00Z",
+  "payload": {
+    "presentationId": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
+    "deckId": "3f6f2c1e-8a4b-4b6e-9f2d-1c5a7e9b0d42"
+  }
+}
+```
+
+Return a `2xx` promptly after you have durably accepted the event. Requests time out after 10 seconds. Deduplicate by `event_id` — a retry keeps the same ID and `event_version`. Accept higher `event_version` values you do not recognize and ignore unknown payload fields.
+
+When signing is configured, the request includes `X-Webhook-Signature: t=<unix-seconds>,v1=<hex-digest>`. Compute HMAC-SHA256 with your shared secret over the timestamp, a period, and the **raw request body**: `timestamp + "." + rawBody`. Compare the hex digest with `v1` using a constant-time comparison. Reject missing or malformed signatures and timestamps outside your chosen tolerance (for example, five minutes). Parse the JSON only after verification. Do not accept an unsigned request as a signed event.
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const TOLERANCE_SECONDS = 300;
+
+export async function POST(request: Request) {
+  const rawBody = await request.text();
+  const header = request.headers.get("x-webhook-signature");
+  const secret = process.env.AI_PRESENTATIONS_WEBHOOK_SECRET;
+
+  if (secret) {
+    if (!header) return new Response("Missing signature", { status: 401 });
+    const parts = Object.fromEntries(
+      header.split(",").map((part) => part.split("=") as [string, string])
+    );
+    const timestamp = Number(parts.t);
+    const digest = parts.v1;
+    if (!timestamp || !digest) {
+      return new Response("Malformed signature", { status: 401 });
+    }
+    if (Math.abs(Date.now() / 1000 - timestamp) > TOLERANCE_SECONDS) {
+      return new Response("Stale signature", { status: 401 });
+    }
+    const expected = createHmac("sha256", secret)
+      .update(`${timestamp}.${rawBody}`)
+      .digest("hex");
+    const a = Buffer.from(digest, "hex");
+    const b = Buffer.from(expected, "hex");
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      return new Response("Invalid signature", { status: 401 });
+    }
+  } else {
+    const auth = request.headers.get("authorization");
+    if (auth !== `Bearer ${process.env.AI_PRESENTATIONS_WEBHOOK_TOKEN}`) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+  }
+
+  const event = JSON.parse(rawBody) as {
+    event_id: string;
+    event_type: string;
+    payload: { presentationId?: string };
+  };
+
+  // Persist event.event_id first, then act. Ignore a duplicate event_id.
+  return new Response(null, { status: 200 });
+}
+```
+
+`429` and `5xx` responses, timeouts, and recognized connection failures are retried. Other HTTP errors are terminal. Details: [Retries and recovery](#retries-and-recovery).
+</Step>
+
+<Step title="Test with a sample event">
+<span id="step-5-test-with-a-sample-event" />
+There is no public endpoint that sends a test event. Trigger a real one, then confirm delivery.
+
+1. Create a presentation with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) and open the returned URL. That emits `presentation.opened`.
+2. Confirm your webhook received the POST, or that the email or console subscription fired.
+3. Query the event log for that presentation:
+
+```bash
+curl -b cookies.txt \
+  "https://presentations.demand-iq.com/api/notifications/events?eventType=presentation.opened&aggregateId=7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c"
+```
+
+```json
+{
+  "events": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440000",
+      "eventType": "presentation.opened",
+      "aggregateType": "presentation",
+      "aggregateId": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
+      "payload": {
+        "presentationId": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
+        "deckId": "3f6f2c1e-8a4b-4b6e-9f2d-1c5a7e9b0d42",
+        "visitorKind": "homeowner"
+      },
+      "occurredAt": "2026-01-15T10:30:00.000Z"
+    }
+  ],
+  "page": {
+    "limit": 25,
+    "hasMore": false,
+    "nextCursor": null
+  }
+}
+```
+
+The event log leaves out opens by link scanners, your own team, and Demand IQ staff. Webhook and console subscriptions still receive those opens. If the log has the event and your endpoint does not, check the URL, the `Authorization` header, and that the subscription is active.
+</Step>
+
+<Step title="View deliveries in the event log">
+<span id="step-6-view-deliveries-in-the-event-log" />
+`GET /api/notifications/events` returns the organization's event log, newest first. Filter by event type, presentation, or time range. Page with `cursor` from `page.nextCursor`, or poll with `recent=1` for the last 90 seconds on the server clock.
+
+```bash
+curl -b cookies.txt \
+  "https://presentations.demand-iq.com/api/notifications/events?eventType=presentation.opened&limit=25"
+```
+
+The default `limit` is 25 (maximum 100). `offset` is rejected with a `400`. Full filters and extra fields on email events: [Event log](#event-log).
+</Step>
+</Steps>
 
 ## Event types
 
-AI Presentations emits these events:
+AI Presentations emits these events. Each payload includes `presentationId` and event-specific context. Payloads carry identifiers, never a homeowner's email address, phone number, or name. The exception is `question.asked` and `question.escalated`, which include the question and answer text for 90 days ([Event retention](#event-retention)).
 
-| Event type | Fired when |
-|------------|------------|
-| `presentation.opened` | A viewer opens a presentation link |
-| `short_link.clicked` | Someone follows a presentation's short link. See [Short link clicks](#short-link-clicks) |
-| `presentation.link_clicked` | The viewer page loads from a link carrying a `utm_source`, whatever screen comes first. See [Tagged link arrivals](#tagged-link-arrivals) |
-| `presentation.started` | A viewer presses Start on a presentation's intro screen |
-| `slide.viewed` | A viewer leaves a slide (includes duration and a skipped flag) |
-| `narration.played` | A viewer leaves a slide that had narration (includes whether playback started, whether it completed, and seconds played vs. seconds available) |
-| `video.played` | A viewer is offered the YouTube video on a video slide (includes whether the video started, whether it completed, seconds watched, video length, and the outcome) |
-| `presentation.completed` | A viewer reaches the last slide of a presentation. Fires on every visit |
-| `cta.clicked` | A viewer clicks a call-to-action button |
-| `contract.signed` | A viewer signs a contract |
-| `appointment.booked` | A viewer books an appointment |
-| `presentation.blocked` | A lead is missing data the presentation needs, and it still hasn't arrived after 24 hours |
-| `presentation.generation_failed` | A presentation could not finish generating because of an upstream failure (for example, ElevenLabs or OpenAI) |
+| Event type | Fired when | Typical use |
+| --- | --- | --- |
+| `presentation.opened` | A viewer opens a presentation link | Speed to lead |
+| `short_link.clicked` | Someone follows a presentation's short link. See [Short link clicks](#short-link-clicks) | Prioritization |
+| `presentation.link_clicked` | The viewer page loads from a link carrying a `utm_source`, whatever screen comes first. See [Tagged link arrivals](#tagged-link-arrivals) | Email click tracking |
+| `presentation.started` | A viewer presses Start on a presentation's intro screen | Funnel reporting |
+| `slide.viewed` | A viewer leaves a slide (includes duration and a skipped flag) | Dwell and skip metrics |
+| `narration.played` | A viewer leaves a slide that had narration | Listen-through |
+| `video.played` | A viewer is offered the YouTube video on a video slide | Video engagement |
+| `presentation.completed` | A viewer reaches the last slide. Fires on every visit | Speed to lead, prioritization |
+| `cta.clicked` | A viewer clicks a call-to-action button | CRM automation |
+| `contract.signed` | A viewer signs a contract | Handoffs |
+| `appointment.booked` | A viewer books an appointment | Handoffs |
+| `presentation.blocked` | A lead is missing data the presentation needs, and it still hasn't arrived after 24 hours | Re-engagement |
+| `presentation.generation_failed` | A presentation could not finish generating because of an upstream failure | Re-engagement |
 
 <Accordion title="Question and email events">
-| Event type | Fired when |
-| --- | --- |
-| `question.asked` | A viewer asks a question and the AI answers confidently |
-| `question.escalated` | A viewer asks a question the AI could not confidently answer (either it deflected to a human callback, or it hedged with a low-confidence answer). Emitted **instead of** `question.asked`, never both |
-| `email.sent` | AI Presentations sends a presentation email to a homeowner |
-| `email.opened` | A homeowner opens a presentation email (reported by SendGrid) |
-| `email.bounced` | The homeowner's mail server rejected or blocked the presentation email |
-| `email.dropped` | SendGrid suppressed the email before sending, for example because the address previously bounced or unsubscribed |
-| `email.complained` | The homeowner marked the presentation email as spam |
-| `email.unsubscribed` | The homeowner unsubscribed from your emails |
+| Event type | Fired when | Typical use |
+| --- | --- | --- |
+| `question.asked` | A viewer asks a question and the AI answers confidently | Objection handling |
+| `question.escalated` | A viewer asks a question the AI could not confidently answer. Emitted **instead of** `question.asked`, never both | Objection handling |
+| `email.sent` | AI Presentations processes a presentation email (`sent`, `skipped`, or `failed`) | Delivery tracking |
+| `email.opened` | A homeowner opens a presentation email (reported by SendGrid) | Re-engagement |
+| `email.bounced` | The homeowner's mail server rejected or blocked the presentation email | Re-engagement |
+| `email.dropped` | SendGrid suppressed the email before sending | Re-engagement |
+| `email.complained` | The homeowner marked the presentation email as spam | Suppression |
+| `email.unsubscribed` | The homeowner unsubscribed from your emails | Suppression |
 </Accordion>
 
 <Accordion title="Viewer interaction events">
@@ -71,60 +311,37 @@ AI Presentations emits these events:
 | `narration.turned_off` | A viewer turns narration off |
 | `presentation.speak_to_a_human_clicked` | A viewer clicks the button to call your company. It doesn't mean the call connected |
 
-See [Viewer interaction events](#viewer-interaction-events) for their payloads and how to subscribe.
+See [Viewer interaction events](#viewer-interaction-events) for payloads and how to subscribe.
 </Accordion>
 
-Each event includes the `presentationId` and relevant context. For example, `slide.viewed` includes the slide ID and how long the viewer spent on it. On `slide.viewed`, `narration.played`, and `video.played`, `slideId` is the presentation's own slide ID, the same ID `presentation.completed` carries. Older events may carry the template's slide ID instead. AI Presentations records one `slide.viewed` event per slide visit, including fast flips. There is no separate skip event. A view under 2 seconds carries `skipped: true`, so you can measure which slides viewers skip and filter skips out of dwell-time metrics. If the viewer hides the tab mid-visit, AI Presentations records the time so far and then updates the same event with the full duration when the viewer leaves the slide. `narration.played` is a companion to `slide.viewed` for narrated slides: `narrationStarted` is `true` only when `play()` actually resolved (so autoplay-policy failures do not count as a start), `narrationCompleted` is `true` when audio played to the end, and `secondsPlayed` credits only the remaining clip duration on resumed or retried attempts so the total never exceeds `secondsAvailable`. `secondsAvailable` is `null` when the audio duration was never known (for example, playback failed before metadata loaded). `video.played` reports `videoStarted`, `completed`, `secondsWatched`, and `videoDurationSeconds`, which is `null` when the player never loaded far enough to know the video's length. Its `outcome` is `ended` when the video finished, `left` when the viewer moved on or left the page, or `failed` when the video couldn't load. Both `email.sent` and `email.opened` include the delivery attempt ID (`deliveryId`) so you can correlate opens back to a specific send.
+On `slide.viewed`, `narration.played`, and `video.played`, `slideId` is the presentation's own slide ID, the same ID `presentation.completed` carries. Older events may carry the template's slide ID instead. AI Presentations records one `slide.viewed` event per slide visit, including fast flips. There is no separate skip event. A view under 2 seconds carries `skipped: true`. If the viewer hides the tab mid-visit, AI Presentations records the time so far and then updates the same event with the full duration when the viewer leaves the slide.
 
-`narration.played` is high-volume — one row per narrated slide exit. If your activity feed doesn't need it, pass `excludeEventTypes=narration.played` on `GET /api/notifications/events` to hide it without allowlisting every other type.
+`narration.played` is a companion to `slide.viewed` for narrated slides: `narrationStarted` is `true` only when `play()` actually resolved, `narrationCompleted` is `true` when audio played to the end, and `secondsPlayed` never exceeds `secondsAvailable`. `secondsAvailable` is `null` when the audio duration was never known. `video.played` reports `videoStarted`, `completed`, `secondsWatched`, and `videoDurationSeconds` (`null` when the player never loaded far enough to know the length). Its `outcome` is `ended`, `left`, or `failed`.
 
-Event payloads carry identifiers, never contact details. No event payload includes a homeowner's email address, phone number, or name. The one exception is `question.asked` / `question.escalated`, whose payloads include the question and answer text for 90 days (see [Event retention](#event-retention)). When you query the event log, `email.sent` entries include top-level `recipientEmail`, `skipReason`, and `variant` fields alongside the payload so you can still see who received each send, why a send was skipped, and whether it was a reminder.
-
-The four email failure events (`email.bounced`, `email.dropped`, `email.complained`, `email.unsubscribed`) carry the `presentationId`, the delivery attempt ID (`deliveryId`), and SendGrid's message and event identifiers (`sgMessageId`, `sgEventId`). `email.bounced` adds a `bounceType` (`bounce` or `blocked`) and SendGrid's bounce `classification`; `email.dropped` adds SendGrid's drop `reason` (for example `Bounced Address` or `Unsubscribed Address`). `email.unsubscribed` adds an optional `unsubscribeType`: `all` when the homeowner unsubscribed from all email, or `group` when they left one email group. These payloads never include the recipient's email address. Email notifications for these events resolve the affected recipient for you at send time.
-
-`question.escalated` carries the same payload shape as `question.asked` plus an `escalationReason` field: `no_answer` when the AI deflected to a human callback, or `low_confidence` when the AI answered but flagged the answer as uncertain. Any given question emits exactly one of `question.asked` or `question.escalated`, so a single question never triggers two notifications.
-
-The `question.asked` payload can also include an optional `degradedReason` field: `no_client`, `request_failed`, `empty_response`, or `invalid_response`. It is set when the viewer received a canned answer because of a temporary issue on AI Presentations's side, not a gap in your content. These answers never emit `question.escalated`, so no one on your team is asked to follow up. The field is additive and optional, so existing consumers are unaffected.
-
-#### Deck and slide identity on question events
-
-`question.asked` and `question.escalated` carry four optional fields that identify the template and slide the question was asked on: `deckId`, `deckSlideId`, `slideTitle`, and `slideIndex` (the slide's 0-based position, the same base as `slide.viewed`'s `slideIndex`). The payload's `slideId` identifies a slide within a single presentation, so it can't be compared across presentations. `deckId` and `deckSlideId` can, which lets you answer questions like "which slide draws the most questions across this template".
-
-AI Presentations resolves these fields on the server from the presentation itself, never from the request. Each field is omitted when it can't be resolved — for example, `deckId` is absent once the template has been deleted. Questions asked outside a presentation (in the template editor or preview) carry none of these fields.
-
-These fields ship as payload version 2. The webhook envelope's `event_version` is `2` for events that carry them and `1` for older entries, where the fields were never recorded. The change is additive: version 1 payloads are unchanged, and existing consumers keep working without modification.
-
-#### Conversation and modality on question events
-
-`question.asked` and `question.escalated` also carry two optional fields describing how the question was asked and which browser tab asked it: `modality` (either `voice` or `text`, depending on whether speech recognition or typing produced the question) and `conversationId` (a UUID that persists for the lifetime of the viewer's tab). Together they let you group interleaved questions from concurrent viewers on the same link into distinct conversations, and split the voice-versus-text mix.
-
-Both fields are populated by the viewer's browser, so each can legitimately be absent:
-
-- `modality` is absent when the client could not determine the input source.
-- `conversationId` is absent when browser storage is unavailable, when the question was asked from an older client that did not send the field, or when the deck is being demoed by a sales rep rather than viewed by a homeowner. When it is absent, group the question by `presentationId` and timestamp instead.
-
-These fields ship as payload version 3. The webhook envelope's `event_version` is `3` for events that carry them, `2` for entries that carry only the deck and slide identity fields, and `1` for older entries. The change is additive: version 1 and version 2 payloads are unchanged, and existing consumers keep working without modification. Both fields survive the 90-day archive alongside the other classification fields.
-
-Both events can also carry an optional `questionId`. It matches the [`user_question.asked`](#viewer-interaction-events) event for the same question, so you can link a submitted question to its answer.
+`narration.played` is high-volume — one row per narrated slide exit. Pass `excludeEventTypes=narration.played` on `GET /api/notifications/events` to hide it without allowlisting every other type.
 
 ### Email delivery events
 
 These events fire when AI Presentations emails a homeowner. Sender, reply-to, subject lines, preview text, images, tokens, follow-up sends, and copy performance are covered in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails).
 
-Each send emits an `email.sent` event. When SendGrid reports the recipient has opened the message, AI Presentations records the open and emits an `email.opened` event — subscribe to it from your existing notification subscriptions to track opens in real time. `email.opened` fires once per delivery, on the first open SendGrid reports. Opens triggered by mail-client privacy features (such as Apple Mail Privacy Protection prefetching images) count as opens. When you fetch these entries from `GET /api/notifications/events`, each `email.opened` entry carries a top-level `machineOpen` flag: `true` when every open SendGrid reported for the delivery was automatic (for example, an MPP prefetch), so you can render them as "Email Opened (automatic)" and separate them from real reads.
+Each send emits an `email.sent` event. `email.opened` fires once per delivery, on the first open SendGrid reports. Opens triggered by mail-client privacy features (such as Apple Mail Privacy Protection prefetching images) count as opens. When you fetch these entries from `GET /api/notifications/events`, each `email.opened` entry carries a top-level `machineOpen` flag: `true` when every open SendGrid reported for the delivery was automatic.
 
-AI Presentations also records every delivery outcome SendGrid reports, including delivered, deferred, bounced, dropped, spam report, unsubscribe, and click events. Failures that need your attention emit their own events: `email.bounced`, `email.dropped`, `email.complained`, and `email.unsubscribed`. Subscribe to them to find out when a presentation email never reached the homeowner or when a homeowner opts out. There is no `email.delivered` event; `email.sent` already covers the send itself.
+Failures that need your attention emit `email.bounced`, `email.dropped`, `email.complained`, and `email.unsubscribed`. There is no `email.delivered` event; `email.sent` already covers the send itself. Both `email.sent` and `email.opened` include `deliveryId` so you can correlate opens back to a specific send.
+
+The four email failure events carry `presentationId`, `deliveryId`, `sgMessageId`, and `sgEventId`. `email.bounced` adds `bounceType` (`bounce` or `blocked`) and SendGrid's `classification`. `email.dropped` adds SendGrid's drop `reason` (for example `Bounced Address` or `Unsubscribed Address`). `email.unsubscribed` adds an optional `unsubscribeType`: `all` or `group`. These payloads never include the recipient's email address. Email notifications for these events resolve the affected recipient at send time.
+
+When you query the event log, `email.sent` entries include top-level `recipientEmail`, `skipReason`, and `variant` fields alongside the payload.
 
 ### Opened presentations
 
 `presentation.opened` fires every time the viewer page loads a presentation, including reloads, new tabs, and visits by your team. Webhook and console subscriptions receive every open. The activity feeds don't: `GET /api/activity` and `GET /api/notifications/events` leave out opens by link scanners, your own team, and Demand IQ staff.
 
-The **Presentation Opened** email is sent once per presentation, on the first open by a homeowner. Visits by Demand IQ staff, by signed-in members of your organization, and in rep mode don't count. Visits to a presentation whose opened emails all went to Demand IQ staff or your organization's own users don't count either. Neither do link scanners and bots, such as Microsoft Safe Links or a messaging app building a link preview. The event for the open that sent the email carries `firstHomeownerOpen: true` in its payload. Other opens omit the field.
+The **Presentation Opened** email is sent once per presentation, on the first open by a homeowner. Visits by Demand IQ staff, by signed-in members of your organization, and in rep mode don't count. Visits to a presentation whose opened emails all went to Demand IQ staff or your organization's own users don't count either. Neither do link scanners and bots. The event for the open that sent the email carries `firstHomeownerOpen: true`. Other opens omit the field.
 
-Each `presentation.opened` payload also carries `visitorKind`, so you can leave bot and team visits out of your own reports:
+Each `presentation.opened` payload also carries `visitorKind`:
 
 | `visitorKind` | Who opened the presentation |
-|---------------|-----------------------------|
+| --- | --- |
 | `homeowner` | A homeowner |
 | `sales` | A signed-in member of your organization, a visit in rep mode, or a visit to a presentation whose opened emails all went to your organization's own users |
 | `internal` | Demand IQ staff, or a visit to a presentation whose opened emails all went to Demand IQ staff |
@@ -134,13 +351,13 @@ Each `presentation.opened` payload also carries `visitorKind`, so you can leave 
 
 These events record what a viewer does inside a presentation. They are background events, like `short_link.clicked`. A subscription receives one only when its event type names it, and a `*` subscription never does. AI Presentations doesn't send email notifications for them.
 
-`chat_dialogue.opened`, `selected_product.confirmed`, and `presentation.speak_to_a_human_clicked` appear in `GET /api/activity` and `GET /api/notifications/events`, because your reps act on them. The other viewer interaction events appear in `GET /api/notifications/events` only when you pass their `eventType`.
+`chat_dialogue.opened`, `selected_product.confirmed`, and `presentation.speak_to_a_human_clicked` appear in `GET /api/activity` and `GET /api/notifications/events`. The other viewer interaction events appear in `GET /api/notifications/events` only when you pass their `eventType`.
 
 - `user_question.asked` carries `presentationId`, `questionId`, `questionSource` (`typed` or `voice`), and an optional `conversationId`. The answer follows as `question.asked` or `question.escalated` with the same `questionId`.
-- `user_question.failed` carries `presentationId`, `questionId`, and an optional `httpStatus` of the failed request.
+- `user_question.failed` carries `presentationId`, `questionId`, and an optional `httpStatus`.
 - `chat_dialogue.opened` carries `presentationId`.
 - `intro.viewed`, `loading_screen.viewed`, `narration.turned_on`, `narration.turned_off`, and `presentation.speak_to_a_human_clicked` carry `presentationId` and `deckId`. `deckId` is `null` when the template has been deleted.
-- `selected_product.confirmed` carries `presentationId`, `deckId`, and an optional `ctaLabel` with the button's text.
+- `selected_product.confirmed` carries `presentationId`, `deckId`, and an optional `ctaLabel`.
 
 Every viewer interaction event carries `viewerKind` when the viewer was signed in: `staff` for Demand IQ and `admin` for your own team. A homeowner's events omit it.
 
@@ -148,85 +365,60 @@ Every viewer interaction event carries `viewerKind` when the viewer was signed i
 
 `presentation.started` fires when a viewer presses Start on a presentation's intro screen. Presentations whose template has no intro, and visits that skip the intro, never emit it. Presentation previews never emit it either.
 
-The payload carries `presentationId` and `deckId`. `deckId` is `null` when the template has been deleted. AI Presentations doesn't send an email notification for this event, and it has no toggle in the template editor's **Settings** tab.
+The payload carries `presentationId` and `deckId`. `deckId` is `null` when the template has been deleted. AI Presentations doesn't send an email notification for this event, and it has no toggle on the **Settings** page.
 
 ### Completed presentations
 
-`presentation.completed` fires when a viewer reaches the last slide of a ready presentation. Reaching the last slide is what counts, so a viewer who skims ahead still completes the presentation. Narration listen-through doesn't factor in; use `narration.played` to measure it. The event fires on every visit that reaches the last slide, the same way `presentation.opened` fires on every open. Rewatches, runs driven by a sales rep, and reloads on the last slide each emit another completion. To calculate a completion rate, count distinct `presentationId` values rather than events. Presentation previews never emit it.
+`presentation.completed` fires when a viewer reaches the last slide of a ready presentation. Reaching the last slide is what counts, so a viewer who skims ahead still completes the presentation. Narration listen-through doesn't factor in; use `narration.played` to measure it. The event fires on every visit that reaches the last slide. To calculate a completion rate, count distinct `presentationId` values rather than events. Presentation previews never emit it.
 
-The payload carries `presentationId`, `deckId`, and `slideId` (the last slide). `deckId` is `null` when the template has been deleted. The email subscription for this event is **off by default**. To receive it, turn on **Presentation Completed** in the template editor's **Settings** tab. When it's on, you get an email for every completion.
+The payload carries `presentationId`, `deckId`, and `slideId` (the last slide). `deckId` is `null` when the template has been deleted. The email subscription for this event is **off by default**. Turn on **Presentation Completed** on the **Settings** page to receive it. When it's on, you get an email for every completion.
 
 ### Short link clicks
 
-`short_link.clicked` fires each time a short link such as `https://mypresi.co/bcd2345` redirects to the hosted viewer. Repeat clicks on the same link from the same device within a minute record one event. The payload carries `presentationId`, `slug`, `openSource` (the link's `utm_source`, when it has a valid one), `deviceClass`, and `bot`. `bot` is `true` when the click came from a known bot or link scanner, such as a messaging app building a link preview. Clicks by your own team can't be told apart from homeowner clicks.
+`short_link.clicked` fires each time a short link such as `https://mypresi.co/bcd2345` redirects to the hosted viewer. Repeat clicks on the same link from the same device within a minute record one event. The payload carries `presentationId`, `slug`, `openSource` (the link's `utm_source`, when it has a valid one), `deviceClass`, and `bot`. `bot` is `true` when the click came from a known bot or link scanner. Clicks by your own team can't be told apart from homeowner clicks.
 
 `short_link.clicked` is a background event. A subscription receives it only when its event type is `short_link.clicked`, and a `*` subscription never does. `GET /api/activity` never returns it, and `GET /api/notifications/events` returns it only when you pass `eventType=short_link.clicked`.
 
 ### Tagged link arrivals
 
-`presentation.link_clicked` fires once per page load when the viewer opens from a link carrying a `utm_source`, such as the link in a presentation email (`utm_source=email`). It fires whatever screen comes first, so a homeowner who leaves from the intro or the loading screen is still recorded. `presentation.opened` fires only once the presentation is ready. Presentation previews never emit it. The email **Clicked** rate in [Compare email copy performance](/ai-presentations/guides/homeowner-emails#compare-email-copy-performance) counts these events for `utm_source=email`.
+`presentation.link_clicked` fires once per page load when the viewer opens from a link carrying a `utm_source`, such as the link in a presentation email (`utm_source=email`). It fires whatever screen comes first. `presentation.opened` fires only once the presentation is ready. Presentation previews never emit it. The email **Clicked** rate in [Compare email copy performance](/ai-presentations/guides/homeowner-emails#compare-email-copy-performance) counts these events for `utm_source=email`.
 
-The payload carries `presentationId`, `deckId`, `openSource` (the link's `utm_source`), and `visitorKind`, which works the same way as on [`presentation.opened`](#opened-presentations). `deckId` is `null` when the template has been deleted. AI Presentations doesn't send an email notification for this event.
+The payload carries `presentationId`, `deckId`, `openSource`, and `visitorKind`, which works the same way as on [`presentation.opened`](#opened-presentations). `deckId` is `null` when the template has been deleted. AI Presentations doesn't send an email notification for this event.
 
 `presentation.link_clicked` is a background event, like `short_link.clicked`. A subscription receives it only when its event type is `presentation.link_clicked`, and a `*` subscription never does. `GET /api/activity` never returns it, and `GET /api/notifications/events` returns it only when you pass `eventType=presentation.link_clicked`.
 
 ### Blocked and failed presentations
 
-`presentation.blocked` fires 24 hours after a presentation parks at `missing_data`, once for that presentation. The payload carries `presentationId`, `deckId`, a `missingFields` array of the token field names the journey never supplied (for example, `roof_squares` or `estimated_cost`), and a `reason` of either `missing_lead_data` or `deck_deleted`. The field names identify what the journey failed to collect; no lead values are included. The email subscription for this event is on by default because the cause is a journey configuration your team can fix.
+`presentation.blocked` fires 24 hours after a presentation parks at `missing_data`, once for that presentation. The payload carries `presentationId`, `deckId`, a `missingFields` array of token field names (for example, `roof_squares` or `estimated_cost`), and a `reason` of either `missing_lead_data` or `deck_deleted`. No lead values are included. The email subscription for this event is on by default.
 
-`presentation.generation_failed` fires once per presentation when generation dies against an upstream provider. The payload carries `presentationId`, `deckId`, the `phase` where the work stopped, and an `errorMessage`. The email subscription for this event is **off by default**: the cause is on our side rather than yours, and an upstream outage would otherwise email every company about every affected lead. Any organization that wants to see these can turn the subscription on in the template editor's **Settings** tab.
+`presentation.generation_failed` fires once per presentation when generation dies against an upstream provider. The payload carries `presentationId`, `deckId`, the `phase` where the work stopped, and an `errorMessage`. The email subscription for this event is **off by default**. Turn it on in **Settings** if you want these emails.
 
-## Create a subscription
+### Question events
 
-AI Presentations provisions a default set of email subscriptions for your organization the first time a user signs in, so the standard "someone opened your presentation" and "someone asked your AI a question" emails start working without any setup. When new event types ship, they're added to existing organizations on the next sign-in and inherit the org's prevailing posture — if you've muted every other email, the new type is muted too.
+`question.escalated` carries the same payload shape as `question.asked` plus `escalationReason`: `no_answer` when the AI deflected to a human callback, or `low_confidence` when the AI answered but flagged the answer as uncertain. Any given question emits exactly one of the two.
 
-To add or change recipients, open the **Settings** tab in the template editor. You can also create subscriptions via the API.
+The `question.asked` payload can also include an optional `degradedReason`: `no_client`, `request_failed`, `empty_response`, or `invalid_response`. It is set when the viewer received a canned answer because of a temporary issue on AI Presentations's side. These answers never emit `question.escalated`.
 
-Each subscription needs:
+`question.asked` and `question.escalated` carry four optional fields that identify the template and slide: `deckId`, `deckSlideId`, `slideTitle`, and `slideIndex` (0-based, the same base as `slide.viewed`). `slideId` identifies a slide within a single presentation. `deckId` and `deckSlideId` can be compared across presentations. AI Presentations resolves these fields on the server. Each field is omitted when it can't be resolved. Questions asked outside a presentation carry none of these fields. These fields ship as payload version 2.
 
-- **Name** — a label for your reference, e.g. "Slack — new presentation opened"
-- **Event type** — which event to listen for (e.g. `presentation.opened`)
-- **Channel** — how to deliver the notification
-- **Channel config** — channel-specific settings (see below)
-- **Template scope** (optional) — limit to events from a specific template, or leave blank for all templates
+The same events also carry optional `modality` (`voice` or `text`) and `conversationId` (a UUID that persists for the lifetime of the viewer's tab). Both are populated by the viewer's browser, so each can be absent. These fields ship as payload version 3. Both survive the 90-day archive. Both events can also carry an optional `questionId` that matches the [`user_question.asked`](#viewer-interaction-events) event for the same question.
 
 ## Delivery channels
 
 <Tabs>
 <Tab title="Webhook" id="webhook">
-Sends an HTTP POST request to your URL with the event payload as JSON.
+Sends an HTTP POST to your URL with the event envelope as JSON.
 
 Channel config:
+
 ```json
 {
-  "url": "https://your-server.com/webhooks/ai-presentations",
+  "url": "https://hooks.example.com/ai-presentations",
   "headers": {
     "Authorization": "Bearer your-secret-token"
   }
 }
 ```
-
-The webhook payload follows this structure:
-
-```json
-{
-  "event_id": "550e8400-e29b-41d4-a716-446655440000",
-  "event_type": "presentation.opened",
-  "event_version": 1,
-  "organization_id": "org-uuid",
-  "occurred_at": "2026-01-15T10:30:00Z",
-  "payload": {
-    "presentationId": "pres-uuid",
-    "deckId": "deck-uuid"
-  }
-}
-```
-
-#### Verify the sender
-
-Signing is optional and must be configured for your subscription; creating a subscription through the API does not provision a signing secret. Contact Demand IQ to arrange signing and obtain the shared secret. Until signing is configured, validate a secret `Authorization` header configured on your subscription over HTTPS. Do not accept an unsigned request as a signed event.
-
-Signed requests include `X-Webhook-Signature: t=<unix-seconds>,v1=<hex-digest>`. Compute HMAC-SHA256 with your shared secret over the timestamp, a period, and the **raw request body**: `timestamp + "." + rawBody`. Compare the hexadecimal digest with `v1` using a constant-time comparison. Reject missing or malformed signatures and timestamps outside your chosen tolerance (for example, five minutes). Parse the JSON only after verification, and deduplicate by `event_id`.
 
 #### Retries and recovery
 
@@ -238,12 +430,13 @@ After retryable failures exhaust the processing limit, the event is retained for
 
 #### Event versions
 
-`event_version` identifies the payload schema for that `event_type`, not the API version or delivery attempt. Version `1` is the initial schema. Later versions are additive unless the change is called out on this page, so accept higher versions you don't recognize and ignore unknown fields. Review payload changes before relying on new fields. A retry keeps the recorded event version.
+`event_version` identifies the payload schema for that `event_type`, not the API version or delivery attempt. Version `1` is the initial schema. Later versions are additive unless the change is called out on this page, so accept higher versions you don't recognize and ignore unknown fields. A retry keeps the recorded event version.
 </Tab>
 <Tab title="Email" id="email">
 Sends a formatted email notification to one or more recipients.
 
 Channel config:
+
 ```json
 {
   "toEmails": ["sales@yourcompany.com", "manager@yourcompany.com"]
@@ -261,13 +454,19 @@ Logs events to the server console. Useful for development and debugging.
 </Tab>
 </Tabs>
 
+## Email notifications in Settings
+
+AI Presentations provisions a default set of email subscriptions the first time a user signs in. On a new organization, question follow-up, questions asked, contracts signed, appointments booked, and blocked presentations start on. Presentation opened, presentation completed, CTA clicked, and generation failed start off. When new event types ship, they're added on the next sign-in and inherit the organization's prevailing posture — if you've muted every other email, the new type is muted too.
+
+To add or change recipients, or to turn an email event on or off, open **Settings**. Recipients are shared across those email events. You can also create and update email subscriptions via the API.
+
 ## Event log
 
-AI Presentations keeps a log of all events for your organization. You can query the log to see what happened during a presentation, filter by event type, or look at events within a time range.
+AI Presentations keeps a log of all events for your organization. Query it to see what happened during a presentation, filter by event type, or look at events within a time range.
 
-For `email.sent` events, each entry includes top-level `recipientEmail`, `skipReason`, and `variant` fields. AI Presentations resolves all three from the delivery attempt referenced by the payload's `deliveryId`; the stored payload itself never contains the address. `skipReason` is `no_email` when the homeowner had no email address, `suppressed` when a recipient previously bounced, reported spam, or unsubscribed, and `null` for sends that were not skipped. The activity log shows a suppressed skip as "Email Not Sent · previously bounced or unsubscribed".
+For `email.sent` events, each entry includes top-level `recipientEmail`, `skipReason`, and `variant` fields resolved from the delivery attempt referenced by `deliveryId`. The stored payload itself never contains the address. `skipReason` is `no_email` when the homeowner had no email address, `suppressed` when a recipient previously bounced, reported spam, or unsubscribed, and `null` for sends that were not skipped.
 
-`variant` is `initial` for the first presentation email and `reminder` for the follow-up sent after it. Entries written before reminders existed return `initial`, or `null` when no delivery attempt matches. The presentation activity log labels reminder entries by status and skip reason:
+`variant` is `initial` for the first presentation email and `reminder` for the follow-up. Entries written before reminders existed return `initial`, or `null` when no delivery attempt matches. The presentation activity log labels reminder entries by status and skip reason:
 
 | Reminder outcome | `skipReason` | Label | Detail |
 | --- | --- | --- | --- |
@@ -280,30 +479,28 @@ For `email.sent` events, each entry includes top-level `recipientEmail`, `skipRe
 | Skipped | `presentation_parked` or `presentation_failed` | Reminder Not Sent | the presentation isn't ready |
 | Skipped | `reminder_disabled` | Reminder Not Sent | reminders are off for this template |
 
-AI Presentations no longer skips a reminder because the homeowner opened the first email or viewed the presentation. Only reminders skipped before that change show `opened` or `viewed`.
+AI Presentations no longer skips a reminder because the homeowner opened the first email or viewed the presentation. Only reminders skipped before that change show `opened` or `viewed`. A reminder doesn't change a presentation's delivery `sentAt`. `sentAt` stays the earliest accepted send across all attempts.
 
-A reminder doesn't change a presentation's delivery `sentAt`. `sentAt` stays the earliest accepted send across all attempts.
+Each entry also carries `visitId` and `deckSlideId`. `visitId` identifies the viewer's browser tab. `deckSlideId` is the template slide on screen when the event happened. Both are `null` on link clicks, email events, server-side events, and older entries.
 
-Each entry also carries `visitId` and `deckSlideId`. `visitId` identifies the viewer's browser tab, so you can group the events of one visit. It is set on events the viewer records, such as opens, starts, slide views, narration, video, CTA clicks, completions, and questions. `deckSlideId` is the template slide on screen when the event happened, and is the same across every presentation built from the template. It is set on slide views, narration, video, CTA clicks, completions, and question events. Both are `null` on link clicks, email events, server-side events, and older entries.
+For `email.opened` events, each entry includes a top-level `machineOpen` boolean. Render machine opens as "Email Opened (automatic)".
 
-For `email.opened` events, each entry includes a top-level `machineOpen` boolean. It is `true` when every open SendGrid reported for the delivery attempt was automatic (for example, an Apple Mail Privacy Protection prefetch of the tracking pixel) and `false` when at least one human open has been recorded. Render machine opens as "Email Opened (automatic)" to keep them separate from real reads.
-
-When you scope the query to a single presentation with `aggregateId`, the response may include a derived `presentation.link_opened` entry synthesized from the presentation's first-viewed timestamp. It rides along as an extra row rather than taking a page slot, so it never displaces a stored row and never becomes a `nextCursor`. Its `id` is `presentation.link_opened:{presentationId}` and its payload is `{ presentationId }`. Every presentation that has been opened at least once carries this line, including presentations opened before the derivation shipped — the org-wide feed (`/api/activity`) still shows stored events only.
+When you scope the query to a single presentation with `aggregateId`, the response may include a derived `presentation.link_opened` entry synthesized from the presentation's first-viewed timestamp. It rides along as an extra row rather than taking a page slot. Its `id` is `presentation.link_opened:{presentationId}` and its payload is `{ presentationId }`. The org-wide feed (`/api/activity`) still shows stored events only.
 
 The event log supports filtering by:
 
 - **Event type** — e.g. only `contract.signed` events
-- **Exclude event types** — comma-separated list, e.g. `narration.played` to hide a high-volume type from an activity feed
+- **Exclude event types** — comma-separated list, e.g. `narration.played`
 - **Aggregate type** — e.g. only presentation-level events
 - **Aggregate ID** — events for a specific presentation
 - **Time range** — `since` and `until` parameters
-- **Pagination** — `limit` (max 100, default 25) plus a keyset `cursor` from the previous response's `page.nextCursor`. Poll for new activity with `recent=1` for the last 90 seconds on the server clock. `offset` is no longer accepted and requests that send it are rejected with a `400`.
+- **Pagination** — `limit` (max 100, default 25) plus a keyset `cursor` from the previous response's `page.nextCursor`. Poll with `recent=1` for the last 90 seconds on the server clock. `offset` is no longer accepted and requests that send it are rejected with a `400`.
 
 ### Event retention
 
-Event log entries keep their full payloads for 90 days. After that, AI Presentations archives each entry and reduces its payload to identifier and classification fields — for example `presentationId`, `slideIndex`, `durationMs`, the `skipped` flag, `ctaType`, and delivery status. The entry itself stays in the log, so activity timelines keep their full history, and skip-rate and dwell-time metrics stay consistent for the life of the presentation.
+Event log entries keep their full payloads for 90 days. After that, AI Presentations archives each entry and reduces its payload to identifier and classification fields — for example `presentationId`, `slideIndex`, `durationMs`, the `skipped` flag, `ctaType`, and delivery status. The entry itself stays in the log.
 
-Archived entries carry an `archivedAt` timestamp. For `question.asked` and `question.escalated`, the question and answer text is removed when the entry is archived; the classification fields (such as `answerSource` and `escalationReason`), the deck and slide identity fields (`deckId`, `deckSlideId`, `slideTitle`, `slideIndex`), and the conversation fields (`conversationId`, `modality`) remain, so per-slide question metrics and conversation grouping stay consistent past the 90-day window. Archived entries are deleted from the log entirely after two years.
+Archived entries carry an `archivedAt` timestamp. For `question.asked` and `question.escalated`, the question and answer text is removed when the entry is archived; classification fields, deck and slide identity fields, and conversation fields remain. Archived entries are deleted from the log entirely after two years.
 
 AI Presentations keeps an internal archive copy of each entry's original payload for 9 months after archiving, then deletes it. No raw question or answer text remains in any store AI Presentations controls more than 12 months after the event occurred.
 
@@ -314,6 +511,13 @@ When a homeowner asks a question during a presentation, AI Presentations caches 
 ## Managing subscriptions
 
 You can enable, disable, update, or delete subscriptions at any time. Disabling a subscription (`isActive: false`) stops deliveries without losing the configuration.
+
+```bash
+curl -b cookies.txt -X PUT \
+  https://presentations.demand-iq.com/api/notifications/subscriptions/{subscriptionId} \
+  -H "Content-Type: application/json" \
+  -d '{ "isActive": false }'
+```
 
 ## API reference
 
@@ -326,3 +530,10 @@ Key notification endpoints:
 Email delivery, send, and template-performance endpoints are documented in [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails#api-reference).
 
 See the **API Reference** tab for full request and response details.
+
+## What's next
+
+- [Integration overview](/ai-presentations/integration-overview) — the complete create, deliver, and follow-up flow
+- [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) — create the presentation you'll track
+- [Email presentations to homeowners](/ai-presentations/guides/homeowner-emails) — send the link, then subscribe to email events
+- **API Reference** — full request/response details for every endpoint, in the sidebar
