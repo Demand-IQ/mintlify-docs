@@ -12,7 +12,7 @@ New lead  →  Create presentation  →  Send email API  →  Lead's inbox
 
 Your code or workflow makes both calls. Creating the presentation does not send the email by itself. You can also use the send API to email on demand or resend, and a separate endpoint sends reminders.
 
-The email uses the sender, subject, and copy saved on the template. To change those, see [Configure homeowner emails](/ai-presentations/guides/email-settings).
+This guide assumes the template's email is already configured. To change the sender, subject, or copy, see [Configure homeowner emails](/ai-presentations/guides/email-settings).
 
 It's written for developers integrating AI Presentations into a CRM, lead platform, or backend. Follow the numbered steps with the `curl` examples.
 
@@ -76,7 +76,7 @@ Call `POST /api/presentations/{presentationId}/send`. AI Presentations sends (or
 Create the presentation, then call send with `deck_presentation_id` from that response. An empty body emails the homeowner.
 
 ```ts
-const apiKey = process.env.DEMAND_IQ_API_KEY!;
+const apiKey = process.env.API_KEY!;
 const deckId = "3f6f2c1e-8a4b-4b6e-9f2d-1c5a7e9b0d42";
 
 const createdResponse = await fetch(
@@ -169,7 +169,7 @@ Override recipients bypass the homeowner-email check. Recipient suppression stil
 
 <Step title="Read the response">
 <span id="step-4-read-the-response" />
-A successful send returns `200`:
+`sent`, `skipped`, and `failed` all return `200`. A successful send looks like this:
 
 ```json
 {
@@ -182,7 +182,7 @@ A successful send returns `200`:
 | --- | --- |
 | `status` | `sent`, `skipped`, or `failed` |
 | `delivery_id` | The delivery attempt ID |
-| `error` | Present when the send was skipped or failed for a named reason |
+| `error` | Present for a suppressed recipient or a failed send. Omitted when the homeowner has no email address. |
 
 `sent` means the email provider accepted the message. `skipped` and `failed` are decided outcomes: the attempt is recorded, and nothing was emailed. See [Skip and fail reasons](#skip-and-fail-reasons).
 
@@ -231,9 +231,10 @@ curl -X POST \
 ```
 
 - Instead of `presentation_id`, you can send `deck_id` and `source_event_id` together. Both fields are then required. A request that includes `presentation_id` together with `deck_id` or `source_event_id` returns `400`.
+- `presentation_id` must be a UUID.
 - `idempotency_key` is required and must be 1 to 64 characters. Each key gets one delivery attempt and at most one email.
 - `skip_if` is deprecated and ignored. AI Presentations still accepts it, so existing callers keep working.
-- `subject_variant` must be `reminder`. `initial` returns `400`.
+- `subject_variant` is required and must be `reminder`. `initial` returns `400`.
 
 A reminder goes to every homeowner who got the first email, whether or not they opened it or viewed the presentation. Only the suppression, parked, failed, first-send, and reminder switch checks can skip it. AI Presentations reads the deck's reminder switch at send time. If reminders are off for the deck, or the deck has no saved email settings, the reminder is skipped with the reason `reminder_disabled`. Turning the switch off therefore cancels reminders that are already scheduled.
 
@@ -241,11 +242,12 @@ A reminder goes to every homeowner who got the first email, whether or not they 
 | --- | --- | --- |
 | `200` | `send_status: "sent"`, with `presentation_id` and `delivery_id` | No |
 | `200` | `send_status: "skipped"`, with `reason`: `no_presentation`, `no_email`, `suppressed`, `presentation_parked`, `presentation_failed`, `no_initial_send`, or `reminder_disabled` | No. A skip is a correct outcome. |
-| `200` | `send_status: "failed"`, with `reason` | No. A retry returns the same result. |
-| `400` | Malformed request body | No. Fix the request. |
-| `401` | Credential rejected | No. Fix the credential. |
-| `409` | Code `SEND_IN_PROGRESS`: another call with the same key hasn't finished | Yes, with the same key |
-| `5xx` | Unexpected error | Yes, with the same key |
+| `200` | `send_status: "failed"`, with `reason` such as `Could not load the homeowner's information` | No. A retry with the same key returns the same result. |
+| `400` | `{ "error": "..." }` describing the invalid field | No. Fix the request. |
+| `401` | `{ "error": "Unauthorized" }` | No. Fix the credential. |
+| `409` | `{ "error": "A send with this idempotency_key is still in progress", "code": "SEND_IN_PROGRESS" }` | Yes, with the same key |
+| `500` | `{ "error": "Failed to send presentation" }` | Yes, with the same key |
+| `503` | `{ "error": "Core API unavailable — please retry" }` | Yes, with the same key |
 
 A repeated call with the same key never sends a second email. Once the first call finishes, a repeat returns its original response. If a call stops mid-send, AI Presentations lets a new call with the same key take over after 10 minutes. Every skip except `no_presentation` is recorded as a delivery attempt and emits one `email.sent` event with its `skipReason`.
 </Step>
@@ -260,12 +262,14 @@ A send is `skipped` in two cases:
 
 A resubscribe does not lift suppression. An address stays suppressed until its last suppressing event is more than 90 days old.
 
-When a recipient is suppressed, the response has status `skipped` and an `error` naming the address and the reason, for example `"dana.ortiz@example.com can't be emailed — the recipient unsubscribed"`.
+When a recipient is suppressed, the response has status `skipped`. A homeowner send returns `"Not sent — the recipient unsubscribed"`, `"Not sent — the address previously bounced"`, or `"Not sent — the recipient marked a previous email as spam"`. An override send names the address, for example `"dana.ortiz@example.com can't be emailed — the recipient unsubscribed"`.
 
 A send is `failed` when:
 
 - AI Presentations cannot complete the suppression check. The response has status `failed` and the `error` `"Could not check this address — try again shortly"`. Nothing is sent.
 - AI Presentations could not load the homeowner's information — for example, when the underlying Demand IQ lookup is unreachable. The `error` is `"Could not load the homeowner's information — try again shortly"`.
+- AI Presentations could not prepare the email. The `error` is `"Could not prepare the email — try again shortly"`.
+- The email provider rejects the message. The `error` is the provider's message, or `"Unknown SendGrid error"`.
 
 A homeowner with no email address cannot receive the presentation email. A missing email address never parks a presentation at `missing_data`. AI Presentations still creates the presentation and its link works, but nothing is emailed.
 
