@@ -1,55 +1,160 @@
 ---
-title: Email presentations to homeowners
-description: Send the presentation link to homeowners by email, including follow-ups, sender and reply-to, subject lines, preview text, images, tokens, and copy performance.
+title: Trigger homeowner emails via API
+description: Send a configured homeowner email for an existing presentation, including recipient overrides, delivery status, and optional reminders.
 icon: envelope
 ---
 
-Homeowners receive these emails. AI Presentations sends each homeowner the presentation link, using the sender, reply-to, subject, preview text, images, and copy you set on the template.
+This guide shows the fastest way to email a presentation link to a homeowner:
 
-Your team gets an alert when a homeowner opens that email or the presentation, and when a send fails. Set that up in [Engagement notifications](/ai-presentations/guides/notifications).
+```
+Presentation ID  →  Send Email API  →  Homeowner inbox
+```
 
-Create the presentation first with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api). The [Integration overview](/ai-presentations/integration-overview) connects creation, delivery, and follow-up.
+The email copy, sender, and settings are already configured in your account. This guide covers sending those emails via API. To change the copy, sender, or other email settings, see [Configure homeowner emails](/ai-presentations/guides/email-settings).
 
-## Automated email delivery
-
-AI Presentations emails the presentation link directly to homeowners when a presentation is created from a journey ingest, and on demand when you call the send endpoint. Each deck has its own delivery configuration with a custom sender name, reply-to address, subject line, preview text, body template, and CTA label. Every send is recorded as a delivery attempt regardless of outcome.
+It's written for developers integrating AI Presentations into a CRM, lead platform, or backend. Follow the numbered steps with the `curl` examples.
 
 <Note>
-A homeowner with no email address cannot receive the presentation email. Manual sends with override recipients bypass this check; recipient suppression still applies. A missing email address never parks a presentation at `missing_data`. AI Presentations still creates the presentation and its link works, but nothing is emailed.
+  This guide assumes homeowner emails are already configured in your account. If
+  they aren't yet, set them up in
+  [Configure homeowner emails](/ai-presentations/guides/email-settings). Create
+  the presentation first with
+  [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api).
 </Note>
 
-A send is `skipped` in two cases:
+## How it works
 
-- The homeowner record has no email address. Manual sends with override recipients bypass this check.
-- A recipient is suppressed. Before every send, AI Presentations checks each recipient against delivery outcomes from the last 90 days, across every organization. Addresses match case-insensitively. An address is suppressed after a hard bounce, a spam report, an unsubscribe, or a SendGrid drop with the reason `Bounced Address`, `Invalid`, `Spam Reporting Address`, or `Unsubscribed Address`. Blocked bounces, deferrals, and other drop reasons do not suppress an address. If any recipient is suppressed, AI Presentations skips the whole send rather than emailing the remaining recipients.
+Sending a homeowner email is one API call to one endpoint — `POST /api/presentations/{presentationId}/send`. AI Presentations uses the deck's configured delivery settings. An empty body, or no body, sends to the homeowner. Pass `{ "emails": ["jordan.lee@example.com"] }` to send to other recipients instead.
 
-A resubscribe does not lift suppression. An address stays suppressed until its last suppressing event is more than 90 days old. If AI Presentations cannot complete the suppression check, the send is `failed`, not `skipped`, and nothing is sent.
+Every call records a new delivery attempt. You control how often you resend. The response includes a `delivery_id` and a `status` of `sent`, `skipped`, or `failed`.
 
-A send is also `failed` when AI Presentations could not load the homeowner's information — for example, when the underlying Demand IQ lookup is unreachable. The attempt row records the true reason instead of blaming the lead's data, and manual senders see an error toast rather than a blank-personalization email going out. There is no separate enable toggle — if a deck is connected to a journey or you call the send endpoint, the email goes out.
+A company credential only reaches its own company's presentations.
 
-Configure per-deck delivery settings from the **Email** tab in the deck editor, or via the API:
+## What you'll need
 
-- `GET /api/decks/{deckId}/delivery` — read the current delivery config as `delivery`, plus the sender the deck's email goes out from as `sender`. `sender.email` is the from address, and `sender.defaultName` is the sender name used when `fromName` is unset. AI Presentations resolves both the same way it does at send time. See [Sender and reply-to](#sender-and-reply-to).
-- `PUT /api/decks/{deckId}/delivery` — set sender name (`fromName`), reply-to address (`replyToEmail`), subject (`emailSubject`), preview text (`emailPreheader`), reminder subject (`reminderEmailSubject`), reminder switch (`reminderEnabled`), reminder delay in days (`reminderDelayDays`), body (`emailBodyTemplate`), and CTA label (`ctaLabel`). AI Presentations trims `replyToEmail` and stores a blank value as unset. If `replyToEmail` is not a valid email address, the request returns `400` with `{ "error": "Reply-to must be a valid email address" }` and nothing is saved. `reminderEnabled` must be `true` or `false`. Any other value returns `400` with `{ "error": "reminderEnabled must be true or false" }`. If you omit `reminderEnabled`, AI Presentations stores `false`. `reminderDelayDays` must be a whole number from `1` to `7`. Any other value returns `400` with `{ "error": "reminderDelayDays must be a whole number from 1 to 7" }`. If you omit `reminderDelayDays`, AI Presentations keeps the stored value. New decks start at `2`. `emailHomePhotoEnabled` turns the [home photo](#home-photo) on or off and must be `true` or `false`. Any other value returns `400` with `{ "error": "emailHomePhotoEnabled must be true or false" }`. If you omit `emailHomePhotoEnabled`, AI Presentations keeps the stored value. New decks start with it off.
-- `GET /api/decks/{deckId}/email-preview` — return the presentation picture the deck's next email would carry, as `{ "url": "https://..." }`. `url` is `null` when the email would go out without a picture. The request returns `404` with `{ "error": "Deck not found" }` for a deck outside your company.
+1. **An API key**, generated from the dashboard. Covered in [Step 1](#step-1-generate-an-api-key).
+2. **A presentation ID.** Create the presentation first. Covered in [Step 2](#step-2-have-a-presentation-id).
+3. **Homeowner emails configured** for the deck. See [Configure homeowner emails](/ai-presentations/guides/email-settings).
 
-If `emailBodyTemplate` or `ctaLabel` matches the current default exactly, AI Presentations stores it as unset. The deck then follows future changes to the default copy.
+All send API requests go to the production base URL:
 
-Five text fields have a maximum length:
+```
+https://app.demand-iq.com
+```
 
-| Field | Maximum characters | Error message |
+<Steps>
+<Step title="Generate an API key">
+<span id="step-1-generate-an-api-key" />
+API keys are generated in the Demand IQ dashboard, not created over the API. Follow [Generate an API key](/ai-presentations/guides/presentation-url-api#step-1-generate-an-api-key) if you don't have one yet.
+
+Send that key on every send request as a header:
+
+```
+Authorization: Bearer <your-api-key>
+```
+
+A company credential only reaches its own company's presentations. A missing or rejected credential returns `401` with `{ "error": "Unauthorized" }`.
+</Step>
+
+<Step title="Have a presentation ID">
+<span id="step-2-have-a-presentation-id" />
+Create the presentation first with [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api). The create response includes `deck_presentation_id`. That value is the `{presentationId}` in the send URL.
+
+```json
+{
+  "deck_presentation_id": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
+  "url": "https://presentations.demand-iq.com/p/7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
+  "status": "pending"
+}
+```
+
+Use `deck_presentation_id`, not the URL, to identify the presentation.
+</Step>
+
+<Step title="Send the email">
+<span id="step-3-send-the-email" />
+Call `POST /api/presentations/{presentationId}/send`. AI Presentations sends (or resends) the homeowner email using the deck's configured delivery settings.
+
+<Tabs>
+<Tab title="Homeowner" id="send-to-the-homeowner">
+
+Send an empty body, or omit the body, to email the homeowner:
+
+```bash
+curl -X POST \
+  https://app.demand-iq.com/api/presentations/7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c/send \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+If the homeowner has no email address, the send is `skipped`. See [Skip and fail reasons](#skip-and-fail-reasons).
+</Tab>
+<Tab title="Override recipients" id="override-recipients">
+
+Pass `emails` to send to those addresses instead of the homeowner:
+
+```bash
+curl -X POST \
+  https://app.demand-iq.com/api/presentations/7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c/send \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "emails": ["jordan.lee@example.com"]
+  }'
+```
+
+| Field | Required | Notes |
 | --- | --- | --- |
-| `fromName` | 100 | `Sender name must be 100 characters or fewer` |
-| `emailSubject` | 255 | `Subject line must be 255 characters or fewer` |
-| `emailPreheader` | 255 | `Preview text must be 255 characters or fewer` |
-| `reminderEmailSubject` | 255 | `Reminder subject line must be 255 characters or fewer` |
-| `ctaLabel` | 100 | `Button text must be 100 characters or fewer` |
+| `emails` | No | Override recipients. AI Presentations trims each address and accepts up to 20. |
 
-If any of these fields is too long, the request returns `400` with `{ "error": "<message>" }` naming the field, and nothing is saved. A value exactly at the limit saves. In the **Email** tab, these inputs stop accepting characters at the limit. If inserting a token chip would push a field past its limit, the editor refuses the insert and shows a toast. It never truncates the token, because a clipped `{{token}}` would be sent literally.
+Override recipients bypass the homeowner-email check. Recipient suppression still applies. An empty list sends to the homeowner.
+</Tab>
+</Tabs>
+</Step>
 
-### Follow-up sends
+<Step title="Read the response">
+<span id="step-4-read-the-response" />
+A successful send returns `200`:
 
-After ingest sends the first email, call `POST /api/presentations/send` to send a follow-up, such as a reminder. Authenticate with a Bearer token in the `Authorization` header. Name the presentation with the `presentation_id` that ingest returned. A company credential only reaches its own company's presentations.
+```json
+{
+  "status": "sent",
+  "delivery_id": "b1e4d7a2-5c3f-4a8e-9d6b-2f0c8e1a7b35"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `sent`, `skipped`, or `failed` |
+| `delivery_id` | The delivery attempt ID |
+| `error` | Present when the send was skipped or failed for a named reason |
+
+`sent` means the email provider accepted the message. `skipped` and `failed` are decided outcomes: the attempt is recorded, and nothing was emailed. See [Skip and fail reasons](#skip-and-fail-reasons).
+
+Each send emits an `email.sent` event. Opens emit `email.opened`. Failures emit `email.bounced`, `email.dropped`, `email.complained`, and `email.unsubscribed`. Subscribe to them on [Engagement notifications](/ai-presentations/guides/notifications#email-delivery-events).
+</Step>
+
+<Step title="Handle errors and limits">
+<span id="step-5-handle-errors-and-limits" />
+Fix the request or the presentation before you retry a `4xx`. A `503` means the authentication service was unavailable; retry shortly.
+
+| Status | Code or error | Meaning |
+| --- | --- | --- |
+| `400` | `Enter up to 20 valid email addresses` | An address is invalid, or `emails` has more than 20 entries. Nothing is sent. |
+| `401` | `Unauthorized` | The credential is missing or rejected. |
+| `404` | `Presentation not found` | The presentation does not exist, or it belongs to another company. |
+| `409` | `PRESENTATION_FAILED` | Presentation generation failed. There is nothing usable to deliver. The body is `{ "error": "Presentation generation failed; nothing to send", "code": "PRESENTATION_FAILED" }`. |
+| `409` | `MISSING_LEAD_DATA` | The presentation is waiting on lead data. The body includes `missing_fields`. |
+| `500` | `Failed to send presentation` | Unexpected error. |
+| `503` | `Authentication service unavailable` | Retry shortly. |
+
+AI Presentations trims each override address. A value exactly at 20 recipients is accepted. More than 20, or any invalid address, returns the `400` above.
+</Step>
+
+<Step title="Optionally send a reminder">
+<span id="step-6-optionally-send-a-reminder" />
+After the first email, call `POST /api/presentations/send` to send a follow-up, such as a reminder. Authenticate with a Bearer token in the `Authorization` header. Name the presentation with `presentation_id`. A company credential only reaches its own company's presentations.
 
 ```json
 {
@@ -59,10 +164,22 @@ After ingest sends the first email, call `POST /api/presentations/send` to send 
 }
 ```
 
-- Instead of `presentation_id`, you can send the `deck_id` and `source_event_id` you passed to ingest. Both fields are then required. A request that includes `presentation_id` together with `deck_id` or `source_event_id` returns `400`.
+```bash
+curl -X POST \
+  https://app.demand-iq.com/api/presentations/send \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "presentation_id": "7c2e5f8b-1a4d-4e6f-9b3c-8d0e2f4a6b1c",
+    "idempotency_key": "reminder-48213-1",
+    "subject_variant": "reminder"
+  }'
+```
+
+- Instead of `presentation_id`, you can send `deck_id` and `source_event_id` together. Both fields are then required. A request that includes `presentation_id` together with `deck_id` or `source_event_id` returns `400`.
 - `idempotency_key` is required and must be 1 to 64 characters. Each key gets one delivery attempt and at most one email.
 - `skip_if` is deprecated and ignored. AI Presentations still accepts it, so existing callers keep working.
-- `subject_variant` must be `reminder`. Ingest sends the first email, so `initial` returns `400`.
+- `subject_variant` must be `reminder`. `initial` returns `400`.
 
 A reminder goes to every homeowner who got the first email, whether or not they opened it or viewed the presentation. Only the suppression, parked, failed, first-send, and reminder switch checks can skip it. AI Presentations reads the deck's reminder switch at send time. If reminders are off for the deck, or the deck has no saved email settings, the reminder is skipped with the reason `reminder_disabled`. Turning the switch off therefore cancels reminders that are already scheduled.
 
@@ -77,221 +194,31 @@ A reminder goes to every homeowner who got the first email, whether or not they 
 | `5xx` | Unexpected error | Yes, with the same key |
 
 A repeated call with the same key never sends a second email. Once the first call finishes, a repeat returns its original response. If a call stops mid-send, AI Presentations lets a new call with the same key take over after 10 minutes. Every skip except `no_presentation` is recorded as a delivery attempt and emits one `email.sent` event with its `skipReason`.
+</Step>
+</Steps>
 
-### Sender and reply-to
+## Skip and fail reasons
 
-Every homeowner email comes from `no-reply@demand-iq.com`. The sender name shown to the homeowner is the first of these that is set:
+A send is `skipped` in two cases:
 
-1. The deck's sender name (`fromName`)
-2. Your organization's name
-3. `Demand IQ`
+- The homeowner record has no email address. Manual sends with override recipients bypass this check.
+- A recipient is suppressed. Before every send, AI Presentations checks each recipient against delivery outcomes from the last 90 days, across every organization. Addresses match case-insensitively. An address is suppressed after a hard bounce, a spam report, an unsubscribe, or a SendGrid drop with the reason `Bounced Address`, `Invalid`, `Spam Reporting Address`, or `Unsubscribed Address`. Blocked bounces, deferrals, and other drop reasons do not suppress an address. If any recipient is suppressed, AI Presentations skips the whole send rather than emailing the remaining recipients.
 
-Replies go to the first valid address of these:
+A resubscribe does not lift suppression. An address stays suppressed until its last suppressing event is more than 90 days old.
 
-1. The deck's reply-to address (`replyToEmail`)
-2. Your company contact email
+When a recipient is suppressed, the response has status `skipped` and an `error` naming the address and the reason, for example `"dana.ortiz@example.com can't be emailed — the recipient unsubscribed"`.
 
-If neither is set, the email has no reply-to, and replies go to `no-reply@demand-iq.com`. AI Presentations skips a stored address that is not a valid email instead of sending with it.
+A send is `failed` when:
 
-The company name in the email header and footer is the first of these that is set:
+- AI Presentations cannot complete the suppression check. The response has status `failed` and the `error` `"Could not check this address — try again shortly"`. Nothing is sent.
+- AI Presentations could not load the homeowner's information — for example, when the underlying Demand IQ lookup is unreachable. The `error` is `"Could not load the homeowner's information — try again shortly"`.
 
-1. The deck's **Company Name** from the Branding tab
-2. Your organization's name
-3. The deck's sender name (`fromName`)
-4. `Demand IQ`
+A homeowner with no email address cannot receive the presentation email. A missing email address never parks a presentation at `missing_data`. AI Presentations still creates the presentation and its link works, but nothing is emailed.
 
-The **Email** tab preview uses the same order, so it shows the company name AI Presentations sends. Company Name never sets the sender name or the reply-to address.
+## What's next
 
-### Unsubscribe link
-
-Every presentation email includes an unsubscribe link, whether it is the initial send, a reminder, or a manual send. The HTML footer reads "Don't want these emails? Unsubscribe", and the plain-text version ends with an unsubscribe line. AI Presentations also sends the one-click unsubscribe headers that Gmail and Yahoo require, so inbox clients can show their own **Unsubscribe** button next to the sender.
-
-The unsubscribe covers presentation emails only. Other Demand IQ email to the same address is unaffected. Once a homeowner unsubscribes, AI Presentations suppresses the address and skips later sends with the reason `suppressed`. See [Automated email delivery](#automated-email-delivery). Test sends carry the link too, so clicking it in your own inbox suppresses your address.
-
-The email preview in the **Email** tab shows the footer link, but it does not unsubscribe anyone.
-
-### Default subject line
-
-When a deck has no subject line of its own, AI Presentations uses a default at send time:
-
-- `Dana, your presentation is ready` when the homeowner's first name is known
-- `Your presentation is ready` when the first name is empty or missing
-
-A subject that contains only whitespace counts as no subject. The default is never saved to the deck, so it never makes the homeowner's first name a requirement for sending. When a deck has a saved subject, AI Presentations renders it for each homeowner at send time. If any token in the saved subject renders empty or is unknown, AI Presentations sends the default subject instead. For example, `{{homeowner.first_name}}, check this out!` goes to a homeowner with no first name as `Your presentation is ready`, not `, check this out!`. Because of this fallback, subject tokens never park a presentation at `missing_data`.
-
-AI Presentations checks the deck's copy once, when it creates the presentation. Every later send, including a manual resend and the release of a parked presentation, renders the deck's current subject. The fallback covers a subject you save after the presentation was created.
-
-In the deck editor, the subject field starts empty and shows the default as its placeholder. If you save the **Email** tab with an empty subject, AI Presentations stores no subject and sends the default. The preview header fills in subject tokens with sample values and applies the same fallback as the sender, so it shows the subject AI Presentations will send. For a deck with no subject yet, the preview shows the default subject.
-
-### Reminder subject line
-
-Reminders are off by default. To turn them on for a deck, switch on **Send a reminder after the first email** in the **Reminder email** section of the **Email** tab, or set `reminderEnabled` to `true` through the API. The switch applies to every presentation sent from the deck. While the switch is off, the **Send after** and **Reminder subject line** fields are disabled.
-
-Use **Send after** to choose how many days after the first email AI Presentations sends the reminder. The reminder goes out whether or not the homeowner opened the first email. Pick a whole number of days from 1 to 7. The default is 2 days. Through the API, set `reminderDelayDays`. The delay applies to first emails sent after you save. Reminders already scheduled keep the delay that was set when their first email went out. Changing the delay doesn't create a new email template version.
-
-A reminder is the same email with a different subject line. When a deck has no reminder subject, AI Presentations uses `Reminder: ` followed by the first email's subject at send time. For example, a deck with the subject `Your solar quote, {{homeowner.first_name}}` sends the reminder `Reminder: Your solar quote, Dana`. When the deck has no first-email subject either, AI Presentations uses the default subject:
-
-- `Reminder: Dana, your presentation is ready` when the homeowner's first name is known
-- `Reminder: Your presentation is ready` when the first name is empty or missing
-
-If a token in the first email's subject renders empty, the reminder falls back the same way the first email does, so it still reads `Reminder: ` followed by the subject the homeowner received first.
-
-To override the default, fill in the optional **Reminder subject line** field, or set `reminderEmailSubject` through the API. The field's placeholder shows the default reminder subject. The field accepts the same tokens as the subject line. A saved reminder subject renders as entered. A blank value falls back to the default. If any token in a saved reminder subject renders empty or is unknown, AI Presentations sends the default reminder subject instead. Reminder subject tokens never park a presentation at `missing_data`.
-
-The first email never uses the reminder subject. A reminder reuses the deck's message body, CTA label, and presentation picture.
-
-### Preview text
-
-Preview text is the short line inbox clients show next to the subject, before the homeowner opens the email. AI Presentations places it in a hidden block at the top of the email, so it appears in the inbox row but not in the email body. It is not included in the plain-text version of the email.
-
-When a deck has no preview text of its own, AI Presentations uses a default at send time:
-
-- `Prepared for 123 Main St, with answers to your questions any time` when the homeowner's address is known
-- `Your custom results are inside, with answers to your questions any time` when the address is empty or missing
-
-Preview text that contains only whitespace counts as no preview text. Like the default subject, the default preview text is never saved to the deck, so it never makes the homeowner's address a requirement for sending.
-
-To override the default, fill in the optional **Preview text** field in the **Email** tab, or set `emailPreheader` through the API. The field accepts the same tokens as the subject line. A blank value saves as unset, and the default applies. If any token in saved preview text renders empty or is unknown, AI Presentations sends the default preview text instead. Preview text tokens never park a presentation at `missing_data`.
-
-The preview header in the deck editor shows the subject and preview text together as an inbox row.
-
-### Presentation picture
-
-When the presentation picture is enabled for your organization, presentation and reminder emails show a linked picture of the presentation with a play button. The picture sits between the email header and the greeting, and links to the homeowner's presentation. Its alt text names your company. The CTA button stays below the message body.
-
-AI Presentations builds the picture from the first slide with a usable image. Product slides are skipped. If AI Presentations can't build the picture, the email sends without it and leaves no empty gap.
-
-The email preview in the **Email** tab shows the same picture the sender would use.
-
-### Home photo
-
-The **Photo of their home** switch, marked Beta, sits in the **Picture at the top of your email** card in the **Email** tab. It is off by default. The switch appears only when the home photo feature is turned on for your account. Contact Demand IQ to turn it on.
-
-When the switch is on, the card numbers the pictures in the order AI Presentations tries them. **Photo of their home** is step 1. **Your presentation preview** is step 2, used if AI Presentations can't find the home. While the switch is on, a **With home photo** / **Without home photo** toggle above the email preview shows the email both ways, using a sample home.
-
-When the switch is on, AI Presentations looks up a photo of the homeowner's home at send time. The lookup needs a street address for the homeowner. If AI Presentations finds a photo, the email leads with it in place of the presentation picture:
-
-- The photo is 4:3 and carries the same play button as the presentation picture. It links to the homeowner's presentation.
-- Its alt text names the home, for example `Your home at 412 Maple Drive. Watch your presentation.`
-- The street address appears as a caption under the photo.
-- The reminder email reuses the same photo.
-
-If AI Presentations can't find a photo, or the homeowner has no street address, the email falls back to the presentation picture when that switch is on. Otherwise the email sends without a picture. The two switches are independent:
-
-| Presentation preview | Photo of their home | Photo found | No photo found |
-| --- | --- | --- | --- |
-| Off | Off | No picture | No picture |
-| On | Off | Presentation picture | Presentation picture |
-| Off | On | Home photo | No picture |
-| On | On | Home photo | Presentation picture |
-
-A missing home photo never stops the email from sending.
-
-### Default message body
-
-When a deck has no message body of its own, AI Presentations uses a default at send time. It uses the most personal version whose tokens all render for the homeowner:
-
-1. `Hi Dana,` followed by `We put together a short presentation for your home at 123 Main St.` when the first name and address are known
-2. `Hi Dana,` followed by `We put together a short presentation just for you.` when only the first name is known
-3. `Hi,` followed by `We put together a short presentation for your home at 123 Main St.` when only the address is known
-4. `Hi,` followed by `We put together a short presentation just for you.` when neither is known
-
-Every version ends with `Watch it, then ask anything in the chat. You'll get an answer right away.` A body that contains only whitespace counts as no body, and the default is never saved to the deck.
-
-### Default CTA label
-
-When a deck has no CTA label of its own, the email button reads `Watch Your Presentation →`.
-
-When a deck has a saved body, AI Presentations renders it for each homeowner at send time. If a contact or journey token in the saved body renders empty, AI Presentations sends the default body instead. For example, a body that opens with `Hi {{homeowner.first_name}},` never reaches a homeowner with no first name as `Hi ,`. Because of this fallback, contact and journey tokens in the body never park a presentation at `missing_data`.
-
-Roof and cost tokens in the body are the exception. They stay blocking: a lead whose roof report has not run parks instead of sending. See [Roof and cost tokens are not offered in email](#roof-and-cost-tokens-are-not-offered-in-email).
-
-The **Email** tab trims the body before saving it. The email preview applies the same fallback as the sender.
-
-### Subject, preview text, and body tokens
-
-The subject line, preview text, and message body accept `{{token}}` placeholders that AI Presentations resolves per recipient at send time. Under each field, five inline chips insert the most common tokens at your cursor. **View all** opens a popover with the full list, and typing `{{` still opens the autocomplete dropdown.
-
-| Group | Tokens |
-| --- | --- |
-| Contact | `{{homeowner.first_name}}`, `{{homeowner.last_name}}`, `{{homeowner.address}}`, `{{homeowner.city}}`, `{{homeowner.state}}`, `{{homeowner.zip}}`, `{{homeowner.email}}`, `{{homeowner.phone}}` |
-| Journey | `{{homeowner.journey_name}}`, `{{homeowner.average_utility_bill}}` (blank if the homeowner did not provide it) |
-| Presentation | `{{presentation_url}}`: the homeowner's presentation link. This is the short link (for example, `https://mypresi.co/bcd2345`) when one exists, else the full `/p/` URL. AI Presentations adds `utm_source=email` to the link so opens from the email are counted by source. |
-| Date & time | `{{today}}`, `{{todayShort}}`, `{{month}}`, `{{monthShort}}`, `{{monthNum}}`, `{{monthYear}}`, `{{day}}`, `{{dayName}}`, `{{year}}`, `{{yearShort}}`, `{{quarter}}`, `{{season}}`, `{{dateISO}}` |
-
-Datetime tokens resolve from the presentation's `datetimeSnapshot` (America/Los_Angeles, en-US), the same basis slide narration uses, so a template that says `{{today}}` renders as `January 21, 2026`.
-
-The CTA button label does not accept tokens.
-
-### Roof and cost tokens are not offered in email
-
-The picker deliberately omits `roof_squares`, `roof_area_sqft`, `roof_pitch`, `estimated_cost`, `min_cost`, `max_cost`, `cost_per_square`, and `ten_year_financed_cost`. These fields only exist once the roof report has run. Unlike contact tokens, an unresolved roof or cost token in an email body is blocking, with no fallback to the default body: a lead whose report has not run parks instead of sending. Since lazy generation only starts when the homeowner opens the link (`POST /api/presentations/{presentationId}/start`), an email that never sends is a presentation that never generates — one roof token in a shared template can stall every unmeasured lead for the full 24-hour escalation window. Use these fields in slide narration instead, where a missing value costs one sentence rather than the entire send.
-
-Templates that already include one of these tokens keep working — the sender still resolves them so no homeowner receives raw `{{braces}}`. New templates should leave them out.
-
-Trigger a send (or resend) for a specific presentation:
-
-- `POST /api/presentations/{presentationId}/send` — send the homeowner email using the deck's delivery config. Optionally pass `{ "emails": ["jordan.lee@example.com"] }` to override the default recipients. AI Presentations trims each address and accepts up to 20. If any address is invalid or the list has more than 20 entries, the request returns `400` with `{ "error": "Enter up to 20 valid email addresses" }` and nothing is sent. An empty list or no body sends to the homeowner. Returns a `delivery_id` and a status of `sent`, `skipped`, or `failed`. When a recipient is suppressed, the response has status `skipped` and an `error` naming the address and the reason, for example `"dana.ortiz@example.com can't be emailed — the recipient unsubscribed"`. When the suppression check can't run, the response has status `failed` and the `error` `"Could not check this address — try again shortly"`. If the presentation's own generation failed, the send is refused with a `409` and code `PRESENTATION_FAILED` — there's nothing usable to deliver.
-
-Each send emits an `email.sent` event. Opens emit `email.opened`. Failures emit `email.bounced`, `email.dropped`, `email.complained`, and `email.unsubscribed`. Subscribe to them on [Engagement notifications](/ai-presentations/guides/notifications#email-delivery-events).
-
-### Compare email copy performance
-
-Call `GET /api/delivery/template-performance` to compare versions of a template's email copy. AI Presentations records a new template version when you save a template with changed subject, preview text, body, CTA label, or sender name. Changing the picture at the top of the email also records a new version. Each template has one active version, which is the copy it sends now. A version stores the copy before tokens are filled in. For each version, the response returns how many first emails were sent, delivered, and opened, how many homeowners started the presentation, and how many arrived through the email's link.
-
-- AI Presentations counts each presentation once, under the version used for its first email to a recipient outside Demand IQ and your organization's own users. Manual sends, including sends to override recipients, count. Opens of a later reminder don't count toward any version.
-- Compare versions on `emailOpened`, which counts opens by a person over delivered emails. Automatic opens are excluded.
-- `started` counts homeowners who started the presentation after the first email, over first emails a person opened. A start is the first time the viewer shows slides to a homeowner. Visits by Demand IQ staff, by members of your organization, in rep mode, and by link scanners and bots such as Microsoft Safe Links or a messaging app building a link preview don't count. Opened emails sent before AI Presentations began recording starts count as `unknown`.
-- `clicked` counts homeowners who arrived through the email's link after the first email, over delivered first emails. An arrival counts whatever screen the homeowner lands on, so a homeowner who leaves from the intro or loading screen still counts. The same visits that don't count toward `started` don't count here. Delivered emails sent before AI Presentations began recording email clicks count as `unknown`.
-- A version with fewer than `minimumDelivered` delivered emails has `reportable: false`. Treat its rates as directional.
-- First sends whose subject or preview text fell back to the default are reported in `fallbackSent` and left out of the rates, because the homeowner never saw that version's copy.
-- Sends where every recipient is a Demand IQ staff (`@demand-iq.com`) address are excluded, as are sends where every recipient is one of your organization's own users, and deleted presentations. A test send to a staff address before the homeowner's email doesn't count as the first email.
-- Delivered and opened counts come only from events for recipients outside Demand IQ. An open by a staff co-recipient doesn't count.
-- First sends made before AI Presentations recorded template versions appear in a final row with `templateVersionId: null`.
-- Each version's `copy` includes the subject, preview text, body, CTA label, and sender name. `fromName` is `null` when the version used your organization's name.
-- `kind` tells you where the copy came from: `deck` for copy saved on a template, `default` for the current Demand IQ default, `previous_default` for an earlier Demand IQ default, and `unknown` for the row with no recorded copy.
-- When you pass `deckId`, `current: true` marks the template's active version. Without `deckId`, `current` is always `false`.
-
-Pass `deckId` to list every version one template has had, with all-time counts. The active version comes first and is listed from the moment it's saved, even before its first send. Each version also carries `firstSavedAt` and `firstSentAt`, the dates this template first saved and first sent it, `lastSentAt`, the date this template last sent it, and `name`, the name you gave it or `null`. `since` and `until` are ignored when you pass `deckId`.
-
-Without `deckId`, the response covers your whole organization. Pass `since` and `until` to bound when the first email was sent, or omit both for the last 30 days.
-
-Call `GET /api/delivery/template-performance/current?deckId=…` for a closer look at the template's current version. The response returns sent, delivered, opened, clicked, bounced, and unsubscribed counts, reminder sends and opens, the first email compared with the reminder, and weekly opened and clicked counts. `clicked` counts homeowners who arrived through either email's link, as in `GET /api/delivery/template-performance`.
-
-- Each homeowner counts once, by their first send of the version. A homeowner who opens only the reminder counts as opened, and `reminderAddedOpens` counts those homeowners.
-- Pass `range` to choose which first sends count: `version` (since the version was first sent, the default), `30d`, `90d`, or `custom` with `from` and `to` dates in UTC.
-- `state` is `not_sent` before the version's first send and `full` from then on. It always covers the whole version.
-- Bounces and unsubscribes on older sends may no longer be known. They count as `unknown` rather than 0.
-
-Manage a template's versions with these endpoints:
-
-- `PATCH /api/delivery/template-performance/{versionId}?deckId=…` renames a version. Send `{ "name": "Spring roof offer" }`. AI Presentations trims the name, which must be 1 to 40 characters, or the request returns `400`. Returns `204`.
-- `POST /api/delivery/template-performance/{versionId}/activate?deckId=…` makes an earlier version active. AI Presentations writes that version's copy to the template's saved email copy, including its picture when the version recorded one, and its counts continue. Returns `204`.
-- `DELETE /api/delivery/template-performance/{versionId}?deckId=…` removes an earlier version from the template's list for good. Saving identical copy later creates a new version with zero counts. Pass `untracked` as `versionId` to remove the row of sends made before versions were recorded. Removing the Demand IQ default copy affects only that template. Removing the active version returns `409`.
-
-These endpoints return `404` when the version isn't on the template's list or the template belongs to another organization.
-
-If email template performance isn't enabled for your organization, these endpoints return `404`.
-
-When email template performance is enabled, the **Email** tab in the template editor splits into **Edit**, **Performance**, and **Versions**:
-
-- **Edit** holds the email settings and preview.
-- **Performance** shows the current version's numbers from its first send, a funnel from send to clicked, a weekly chart of opens and clicks, and the first email compared with the reminder. Choose **Last 30 days**, **Last 90 days**, **Since this version**, or **Custom** dates.
-- **Versions** lists every version with its status, the date it was first sent or saved, and its Sent, Opened, and Clicked numbers. The status is **Sending now** for the current email, **No longer available** for an earlier Demand IQ default, and **Not sending** for other versions. Click a version's name to rename it. Click **Preview** to see how a version looks to a sample homeowner. The row's actions menu holds **Rename**, **Compare with current**, **Switch to this version**, and **Remove**. **Compare with current** shows an older version's results and copy side by side with the current version, with differing fields highlighted.
-
-## API reference
-
-Key email delivery endpoints:
-
-- `GET/PUT /api/decks/{deckId}/delivery` — manage per-deck email delivery settings
-- `POST /api/presentations/{presentationId}/send` — send or resend the homeowner email
-- `POST /api/presentations/send` — send a follow-up email, such as a reminder, for a presentation created by ingest
-- `GET /api/delivery/template-performance` — compare sent, delivered, and opened counts per email template version
-- `GET /api/delivery/template-performance/current`: see how a template's current email version is performing
-- `PATCH /api/delivery/template-performance/{versionId}`: rename an email template version
-- `POST /api/delivery/template-performance/{versionId}/activate` — make an earlier email template version active
-- `DELETE /api/delivery/template-performance/{versionId}` — remove an earlier email template version from a template's list
-
-Subscription and event-log endpoints are documented in [Engagement notifications](/ai-presentations/guides/notifications#api-reference).
-
-See the **API Reference** tab for full request and response details.
+- [Configure homeowner emails](/ai-presentations/guides/email-settings) — sender, reply-to, subject lines, preview text, images, tokens, and copy performance
+- [Get a Presentation URL via API](/ai-presentations/guides/presentation-url-api) — create the presentation and get its ID
+- [Engagement notifications](/ai-presentations/guides/notifications) — get alerts when a homeowner opens the email or the presentation, and when a send fails
+- [Integration overview](/ai-presentations/integration-overview) — the complete create, deliver, and follow-up flow
+- **API Reference** — full request/response details for every endpoint, in the sidebar
