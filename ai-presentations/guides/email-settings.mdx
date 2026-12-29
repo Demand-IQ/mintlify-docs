@@ -6,7 +6,7 @@ icon: envelope-open-text
 
 Homeowners receive these emails. AI Presentations sends each homeowner the presentation link, using the sender, reply-to, subject, preview text, images, and copy you set on the template.
 
-To send a configured email from your own systems, see [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails). Your team gets an alert when a homeowner opens that email or the presentation, and when a send fails. Set that up in [Engagement notifications](/ai-presentations/guides/notifications).
+To send a configured email from your own systems, see [Email presentation links automatically](/ai-presentations/guides/homeowner-emails). Your team gets an alert when a homeowner opens that email or the presentation, and when a send fails. Set that up in [Engagement notifications](/ai-presentations/guides/notifications).
 
 ## Automated email delivery
 
@@ -196,7 +196,7 @@ The picker deliberately omits `roof_squares`, `roof_area_sqft`, `roof_pitch`, `e
 
 Templates that already include one of these tokens keep working — the sender still resolves them so no homeowner receives raw `{{braces}}`. New templates should leave them out.
 
-To send or resend a configured email for a specific presentation, see [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails).
+To send or resend a configured email for a specific presentation, see [Email presentation links automatically](/ai-presentations/guides/homeowner-emails).
 
 Each send emits an `email.sent` event. Opens emit `email.opened`. Failures emit `email.bounced`, `email.dropped`, `email.complained`, and `email.unsubscribed`. Subscribe to them on [Engagement notifications](/ai-presentations/guides/notifications#email-delivery-events).
 
@@ -255,6 +255,6 @@ Key email delivery endpoints:
 - `POST /api/delivery/template-performance/{versionId}/activate` — make an earlier email template version active
 - `DELETE /api/delivery/template-performance/{versionId}` — remove an earlier email template version from a template's list
 
-Send endpoints are documented in [Send automatic homeowner emails via API](/ai-presentations/guides/homeowner-emails). Subscription and event-log endpoints are documented in [Engagement notifications](/ai-presentations/guides/notifications#api-reference).
+Send endpoints are documented in [Email presentation links automatically](/ai-presentations/guides/homeowner-emails). Subscription and event-log endpoints are documented in [Engagement notifications](/ai-presentations/guides/notifications#api-reference).
 
 See the **API Reference** tab for full request and response details.

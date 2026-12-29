@@ -1,5 +1,5 @@
 ---
-title: Send automatic homeowner emails via API
+title: Email presentation links automatically
 description: Whenever your system creates a presentation for a lead, call the send API to email that lead their presentation link automatically.
 icon: envelope
 ---
@@ -7,7 +7,7 @@ icon: envelope
 Use this flow to email each new lead automatically:
 
 ```
-New lead  →  Create presentation  →  Send email API  →  Lead's inbox
+New lead → Create presentation → Send email → Inbox
 ```
 
 Your code or workflow makes both calls. Creating the presentation does not send the email by itself. You can also use the send API to email on demand or resend. Reminders are scheduled by AI Presentations after the first email; there is no extra call.
